@@ -16,6 +16,9 @@ namespace DiceTable
         Watch, Diver, Calendar, Twins,
         Hatch, Mirror, Bench, Artisan,
         Shop, Lounge,
+        // Later opponents, in the order of FFloorRoute's IDs.
+        Sweeper, Netter, Pawnshop, Turnstile, Proofroom, Paperer,
+        Mooring, Convoy, Cutout,
         Count
     };
     struct FSceneKey

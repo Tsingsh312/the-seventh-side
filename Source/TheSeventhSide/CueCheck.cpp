@@ -43,7 +43,7 @@ bool AAfterHoursMode::RunCueCheck()
             {TEXT("222221"),TEXT("555556"),TEXT("666666"),TEXT("333333"),TEXT("333333")},{},true,false,false},
         {TEXT("stone gate and debt"),1,0,110,2,{14,108,100,117,117},
             {TEXT("666666"),TEXT("555555"),TEXT("333333"),TEXT("111111"),TEXT("111111")},{12,13},false,true,false},
-        {TEXT("released cable"),1,3,110,2,{116,107,116,117,116},
+        {TEXT("snared cable"),1,3,110,2,{116,107,116,117,116},
             {TEXT("111111"),TEXT("444444"),TEXT("333333"),TEXT("222222"),TEXT("666666")},{},false,false,true},
         {TEXT("dice that fetch dice"),0,0,170,0,{114,124,100,115,123},
             {TEXT("333333"),TEXT("222222"),TEXT("======"),TEXT("444444"),TEXT("555555")},{},false,false,false,
@@ -52,7 +52,9 @@ bool AAfterHoursMode::RunCueCheck()
         {TEXT("dice that change themselves"),0,0,170,0,{101,109,100,115,115},
             {TEXT("123456"),TEXT("232323"),TEXT("999999"),TEXT("444444"),TEXT("444444")},{},false,false,false,{},true},
         {TEXT("orbit then crown on one die"),0,0,110,0,{39,61,114,115,115},
-            {TEXT("222234"),TEXT("666666"),TEXT("666666"),TEXT("444444"),TEXT("444444")},{},true,false,false}
+            {TEXT("222234"),TEXT("666666"),TEXT("666666"),TEXT("444444"),TEXT("444444")},{},true,false,false},
+        {TEXT("carbon paper"),2,0,170,0,{118,129,97,119,119},
+            {TEXT("111111"),TEXT("555555"),TEXT("444444"),TEXT("222222"),TEXT("333333")},{},false,false,false}
     };
     // -CueFrom=N -CueTo=N lets separate processes share the list.
     int32 To=UE_ARRAY_COUNT(Cases);
@@ -83,9 +85,10 @@ bool AAfterHoursMode::RunCueCheck()
         R.Bag.Append(C.More);
         EnterFight();
         Floor.Hand.Slots={0,1,2,3,4};
-        if(C.More.Num()){Floor.Hand.Slots.Add(5); Floor.Hand.Bench.Reset();}
+        if(C.More.Num()) Floor.Hand.Slots.Add(5);
         Floor.EnemyShield=C.Shield;
         Floor.Cable=C.bCable?1:INDEX_NONE;
+        Floor.Counter=C.bCable?FFloorPlay::CableHit:0;
         Floor.bLesson=false;
         T.Step=1; T.Started=Time; T.Strikes=0; T.Seen=0; T.LastCue=INDEX_NONE; T.LastStart=-1;
         T.Grown=0; T.bTurned=T.bTossed=false;
@@ -156,7 +159,7 @@ bool AAfterHoursMode::RunCueCheck()
             // Dice that only add to the total have nothing to act out.
             const bool Quiet=T.Case==0 || C.bCable;
             if(Quiet!=(T.Seen==0)) return Fail(TEXT("wrong dice acted"));
-            if(C.bMod && T.Seen!=(T.Case==7?2:1)) return Fail(TEXT("missing automatic cue"));
+            if((C.bMod || T.Case==8) && T.Seen!=(T.Case==7?2:1)) return Fail(TEXT("missing automatic cue"));
             if(C.EnemyHP<20 && R.EnemyHP) return Fail(TEXT("lethal strike missed"));
             if(C.More.Num() && (Floor.Hand.Drawn<3 || Floor.Hand.BankAttack+Floor.Hand.BankBlock<5 || Floor.LevelUp!=FIntPoint(13,16)))
                 return Fail(TEXT("draws, bank or level"));
@@ -166,6 +169,7 @@ bool AAfterHoursMode::RunCueCheck()
         return true;
     }
     if(T.Step==7){
+        if(T.Case==8 && (R.Bag.Num()!=6 || !R.Bag.Last().bCopy || R.Bag.Last().Kind!=97)) return Fail(TEXT("copy missing"));
         if((C.More.Num() || C.bRecut) && T.Grown!=1) return Fail(TEXT("growth not shown"));
         // The next beat must arrive on its own: a new round, or a won fight.
         if(!R.bCombat || (Duel.Step==EStep::Opening && Duel.Round==2)){
@@ -223,21 +227,19 @@ bool AAfterHoursMode::RunCueCheck()
     }
     if(T.Step==10){
         if(C.bCable){
-            FloorAction(A::ReleaseCable);
-            if(Floor.Cable>=0 || Floor.Counter!=FFloorPlay::CableHit || Floor.Rerolls!=1) return Fail(TEXT("release"));
-            FloorAction(A::ReleaseCable);
-            if(Floor.Counter!=FFloorPlay::CableHit || Floor.Rerolls!=1) return Fail(TEXT("second release"));
+            Toggle(1);
+            if(!Keeps.Contains(1) || Floor.Result.Pierce!=FFloorPlay::CableHit || Floor.Rerolls) return Fail(TEXT("snare"));
         }
-        if(C.bDebt && !Floor.CanSplit()) return Fail(TEXT("debt unavailable"));
+        if(C.bDebt!=Floor.Halved()) return Fail(TEXT("debt not in force"));
         Shot(TEXT("Choice"));
         T.Step=11; PhaseAt=Time+.3; return true;
     }
     if(T.Step==11 || T.Step==6 || T.Step==5 || T.Step==4){
         const int32 Expected=FMath::Min(R.EnemyHP,Floor.NetDamage());
         T.Step=2;
-        FloorAction(C.bDebt && T.Strikes==0?A::Debt:A::Cast);
+        FloorAction(A::Cast);
         if(Duel.Step!=EStep::Reveal) return Fail(TEXT("cast rejected"));
-        if(!C.bDebt && FMath::Min(R.EnemyHP,Floor.NetDamage())!=Expected) return Fail(TEXT("preview changed on cast"));
+        if(Floor.Gate<0 && FMath::Min(R.EnemyHP,Floor.NetDamage())!=Expected) return Fail(TEXT("preview changed on cast"));
         return true;
     }
     return Fail(TEXT("unexpected turn"));

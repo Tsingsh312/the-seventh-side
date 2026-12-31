@@ -1,6 +1,7 @@
 #include "DiveWater.h"
 #include "Camera/CameraActor.h"
 #include "AfterHoursMode.h"
+#include "TableSound.h"
 #include "DiceGeometry.h"
 
 void AAfterHoursMode::Paint(int32 Slot,const FString& Numbers)
@@ -42,7 +43,7 @@ void AAfterHoursMode::TickTurns(float Dt)
             // High enough for a corner to pass over the felt.
             Dice[I]->SetWorldLocationAndRotation(T.At+FVector(0,0,1.25*FMath::Sin(A*PI)),
                 FQuat::Slerp(T.From,T.To,FMath::SmoothStep(0.f,1.f,A)).GetNormalized(),false,nullptr,ETeleportType::TeleportPhysics);
-            if(A>=1.f){T.bDone=true; Chime(587.33f,.10f);}
+            if(A>=1.f){T.bDone=true; Knock(Dice[I],true,.24f);}
         }
         if(T.Age>T.Delay+FTurnOver::Span+FTurnOver::Hold) T.bOn=false;
     }
@@ -93,7 +94,9 @@ void AAfterHoursMode::ShowFaces(int32 Key,int32 Slot,const FString& Before,TCons
     FString Print=Before;
     for(int32 I=0;I<Cut;++I) Print[Shifts[I].Side]=TCHAR('0'+Shifts[I].Now);
     Paint(Slot,Print);
-    Chime(523.25f+65.f*Cut,.12f);
+    // A levelling die reads its new number out. Liquid only bubbles.
+    if(Key>=100) PlayClip(DiceTable::Sound::Chirp,.15f,FMath::Pow(2.f,FMath::Min(Shifts[Cut-1].Now,18)/24.f));
+    else PlayClip(DiceTable::Sound::Bubble,.17f,1.f+.11f*(Cut-1));
     UE_LOG(LogTemp,Display,TEXT("FACE: slot=%d side=%d %d -> %d"),Slot,Shifts[Cut-1].Side,Shifts[Cut-1].Was,Shifts[Cut-1].Now);
 }
 

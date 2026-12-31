@@ -11,6 +11,8 @@
 
 class ACameraActor;
 class UProceduralMeshComponent;
+class UAudioComponent;
+class USoundWaveProcedural;
 
 UCLASS()
 class THESEVENTHSIDE_API AAfterHoursMode : public AGameModeBase
@@ -91,6 +93,21 @@ private:
     void SyncHeap();
     void SyncHeapGlows();
     void DropHeapDie(int32 Index);
+    // Five dice thrown for real in the practice room. Input waits for them.
+    struct FTrialThrow {
+        static constexpr int32 Count=5;
+        // Mask is in the air, Loose has yet to leave the hand, Fresh has
+        // landed and still has to be lifted from the felt into the row.
+        int32 Mask=0, Loose=0, Fresh=0;
+        int32 Side[Count]={INDEX_NONE,INDEX_NONE,INDEX_NONE,INDEX_NONE,INDEX_NONE};
+        TArray<int32> Before;
+        bool bFinal=false;
+        float Start=0, Calm=0, Scored=-100;
+    };
+    FTrialThrow TrialThrow;
+    void BeginTrial(int32 Mask,const TArray<int32>& Before,bool Final);
+    void TickTrial();
+    float DeskCleared=-1;
     int32 HeapUnderPointer() const;
     void VeilRack(bool Hide);
     int32 DisplayUnderPointer() const;
@@ -140,7 +157,7 @@ private:
     void FloorLand();
     void ShowLesson(DiceTable::FFloorLesson::ECue Cue);
     void DismissLesson(bool Skip);
-    void FloorCast(bool Split=false);
+    void FloorCast();
     void TickCues();
     // The setting around the table, built from code. See Scenery.h.
     DiceTable::FSceneKey Scene;
@@ -257,15 +274,34 @@ private:
         bool bTurned=false, bTossed=false;
     } CueTest;
     bool RunCueCheck();
+    bool RunRivalCheck();
     bool RunMenuAction(DiceTable::EFloorAction Action,int32 Arg);
     void FloorCheck(APlayerController* PC,float Dt);
-    void FloorSwap(int32 Slot);
     void Paint(int32 Slot,const FString& Numbers);
     FVector2D Start=FVector2D::ZeroVector;
     UFUNCTION()
     void Collide(UPrimitiveComponent* HitComponent,AActor* OtherActor,UPrimitiveComponent* OtherComp,FVector Impulse,const FHitResult& Hit);
     double LastContact=-1;
     bool bQuiet=false;
+
+    // Sound and impact. None of this feeds back into the rules.
+    bool bShake=true, bAnswerHeard=true, bSwung=true;
+    int32 Volume=4, Ambience=4;
+    int32 ClimbStep=0, RankHeard=0, BedLayer=0;
+    float JoltSize=0, JoltAge=0, HitStop=0, BedGain=0;
+    UPROPERTY(Transient) TObjectPtr<UAudioComponent> BedVoice;
+    UPROPERTY(Transient) TObjectPtr<USoundWaveProcedural> BedWave;
+    float Loudness() const;
+    void PlayPCM(TConstArrayView<int16> PCM,int32 Hz,float Gain,float Pitch=1.f);
+    void PlayClip(int32 Clip,float Gain,float Pitch=1.f);
+    void Knock(const UPrimitiveComponent* Die,bool Felt,float Gain);
+    void SoundCue(const DiceTable::FProcCue& Cue);
+    void SoundRow();
+    void SoundBlow();
+    void SoundAnswer(float Age);
+    void Jolt(float Size,float Pause);
+    void TickJolt(float Dt);
+    void TickBed();
     int32 TestPhase=0;
     double PhaseAt=0;
     void Arrange();

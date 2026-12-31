@@ -17,7 +17,11 @@ namespace DiceTable
         int32 Layer=1, Difficulty=0, Gold=0, PaidRemovals=0, PriorFights=0, Marks=0;
         int32 BossId=0, ShopGear=INDEX_NONE, ShopSold=0;
         TArray<int32> Copies, ShopDice;
-        bool bShopRolled=false, bLegacyMap=false;
+        bool bShopRolled=false, bLegacyMap=false, bFewShops=false;
+        // Set until the next layer by a save older than the late opponents.
+        bool bOldCast=false;
+        // Round of the current fight, one-based. Zero before the first deal.
+        int32 Turn=0;
         bool bLegacyRound=false; // Preserve a pre-v4 combat hand until the next deal.
         int32 Hero=0, PendingGear=INDEX_NONE;
         TArray<int32> Gear;
@@ -25,7 +29,7 @@ namespace DiceTable
         FString Title, Note;
         TArray<FString> Options;
 
-        void Start(int32 Seed,int32 ChosenHero=0,int32 Level=0,int32 StartLayer=1,bool Legacy=false);
+        void Start(int32 Seed,int32 ChosenHero=0,int32 Level=0,int32 StartLayer=1,bool Legacy=false,bool FewShops=false,bool OldCast=false);
         void Choose(int32 Index);
         void FinishCombat();
         static const TCHAR* AreaName(int32 Area);
@@ -36,10 +40,19 @@ namespace DiceTable
         int32 VictoryGold() const;
         int32 TotalNodes() const {return Nodes+2*PriorFights-(Layer-1);}
         FString Progress() const;
+        // Enemy 0..2 and 5..10 are ordinary, 3 and 11..13 elite, 4 the boss.
+        static constexpr int32 BossClass=4, FirstLate=5, FirstLateElite=11, Cast=14;
+        static constexpr bool IsElite(int32 Id) {return Id==3 || (Id>=FirstLateElite && Id<Cast);}
+        static constexpr bool IsOrdinary(int32 Id) {return (Id>=0 && Id<3) || (Id>=FirstLate && Id<FirstLateElite);}
+        // Index into the opponents' dice, looks and settings.
+        int32 Rival() const {return Enemy==BossClass?BossClass+BossId:Enemy<BossClass?Enemy:Enemy+8;}
+        static const TCHAR* RivalName(int32 Id);
+        // The die an ordinary opponent may leave behind.
+        static int32 Signature(int32 Id);
         FString EnemyName() const;
         FString EnemyHint() const;
         FString EnemyFaces(int32 Slot) const;
-        // Five, seven or nine dice by layer. Attack and guard belong to the die.
+        // Attack and guard belong to the die. Attack dice always come first.
         int32 EnemyDice() const;
         bool EnemyGuard(int32 Slot) const;
         int32 EnemyLook(int32 Slot) const;
@@ -72,8 +85,11 @@ namespace DiceTable
         int32 Subject() const {return Selected;}
         int32 Partner() const {return TradeIndex;}
         const TArray<int32>& TrialValues() const {return TrialDice;}
+        // The dice on the table decide. Same rules as the drawn result.
+        void LandTrial(const TArray<int32>& Values,bool bFinal);
         bool InShopRoom() const {return InShop();}
         bool TrialHeld(int32 Slot) const {return (HoldMask&(1<<Slot))!=0;}
+        FString TrialRival(int32 OptionIndex) const;
         FFloorDie TrialDie(int32 Slot) const {return FFloorDie(Slot<3?0:TrialKind);}
         // Equal faces share the first index, as they do in the choice list.
         static int32 FirstFace(const FString& Faces,int32 Index);
@@ -148,7 +164,8 @@ namespace DiceTable
         void DropGear(bool bEvent,bool Guaranteed);
         void Leave(const FString& Result);
         void BeginFight(int32 Opponent);
-        void Reward();
+        void Reward(int32 Healed=0);
+        void NextLayer();
         void Lounge();
         void Recycle();
         void ListBag(EAction Action);

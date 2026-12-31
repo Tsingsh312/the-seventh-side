@@ -21,6 +21,6 @@ namespace DiceTable
             return Scatter.Attack || Scatter.Block ? 0 : 1;
         }
         static void Apply(TConstArrayView<int32> Gear, FFloorResult& Out, int32 BagSize,
-                          int32 RerollMask, bool bSubstitution, int32 Kept=0);
+                          int32 RerollMask, int32 Newcomers, int32 Kept=0);
     };
 }

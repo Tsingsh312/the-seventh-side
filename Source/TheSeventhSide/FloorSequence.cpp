@@ -52,25 +52,17 @@ void FFloorPlay::SortCues()
 }
 
 // A retained die returns to the same slot. Its number is rolled afresh.
-// Unreserved slots and the bench still come from a single shuffled bag.
+// The other slots come from a single shuffled bag.
 void FFloorPlay::DrawNext()
 {
     const auto Prev=Hand.Slots;
     const int32 Held=Hand.Kept;
-    int32 Priority=bForecast && Hand.Bench.Num()?Hand.Bench[0]:INDEX_NONE;
+    Hand.bPlateSpent=false;
     Hand.Draw(Route.Bag,Route.Random,Route.Fights==1,Route.HandSize());
-    // A substitution may have exhausted the old bench. Use the next fresh
-    // reserve from the same shuffle, never displacing an already held die.
-    if(bForecast && Priority<0 && !Hand.Bench.IsEmpty()) Priority=Hand.Bench[0];
     auto Insert=[&](int32 Slot,int32 Id){
         const int32 Found=Hand.Slots.IndexOfByKey(Id);
         if(Found>=0) Hand.Slots.Swap(Slot,Found);
-        else{
-            const int32 Sent=Hand.Slots[Slot];
-            Hand.Slots[Slot]=Id;
-            Hand.Bench.Remove(Id);
-            if(Route.Fights>1 && !Prev.Contains(Sent) && Hand.Bench.Num()<2) Hand.Bench.AddUnique(Sent);
-        }
+        else Hand.Slots[Slot]=Id;
     };
     // A die held beyond the opening hand moves down to a free slot.
     int32 Filled=0;
@@ -85,8 +77,6 @@ void FFloorPlay::DrawNext()
         Late.RemoveAt(0);
         Filled|=1<<I;
     }
-    if(!Prev.IsEmpty() && Route.Bag.IsValidIndex(Priority) && !Prev.Contains(Priority))
-        for(int32 I=0;I<Count;++I) if(!(Filled&(1<<I))){Insert(I,Priority);break;}
     Draws.Reset();
     DrawSource=INDEX_NONE;
     Hand.Carry=CarryNext;
@@ -94,12 +84,31 @@ void FFloorPlay::DrawNext()
     Hand.Marks=Route.Marks;
     Rerolls=AnchorHit=Counter=DebtShield=0;
     Cable=Gate=CueIndex=INDEX_NONE;
-    bGateUsed=bSecond=bDebt=bForecast=bForceRoll=bPrimed=false;
+    bGateUsed=bSecond=bDebt=bForceRoll=bPrimed=false;
     Queue.Reset();
     BeforeRoll.Reset();
-    // The boss entangles the cable on arrival. This is a temporary snare,
-    // separate from the permanent, non-removable starting curse.
-    if(Route.Enemy==4 || Route.Enemy==3) Cable=SlotOf(107);
+    Snare();
+}
+
+// An elite or a boss snares the cable for the round, whether it was dealt or
+// drawn later. It cannot be thrown again, and it pulls back on the next strike
+// by itself. A snared die counts as kept.
+void FFloorPlay::Snare()
+{
+    if(Cable<0 && (Route.Enemy==4 || FFloorRoute::IsElite(Route.Enemy))){
+        Cable=SlotOf(107);
+        if(Cable>=0) Counter+=CableHit;
+    }
+    if(Cable>=0) Hand.Kept|=1<<Cable;
+}
+
+// The second half of a halved round is a throw of its own.
+void FFloorPlay::BeginSecond()
+{
+    bSecond=true;
+    Rerolls=0;
+    Hand.Renew();
+    if(Cable>=0) Hand.Kept=1<<Cable;
 }
 
 void FFloorPlay::QueueDraws(int32 Landed)
@@ -112,11 +121,12 @@ void FFloorPlay::QueueDraws(int32 Landed)
         switch(Die.Kind){
         case 120: Count=V[I]<=2; break;
         case 121: Count=V[I]%2==0; break;
-        case 122: case 124: Count=1; break;
+        case 122: Count=1; break;
+        case 124: Count=V[I]>=3; break;
         case 123: if(V[I]>=4) Draws.Add({I,1,true}); break;
         case 125: Count=V[I]>=5?2:0; break;
         case 126:
-            Count=1;
+            Count=2;
             for(int32 J=0;J<V.Num();++J) if(J!=I && V[J]==V[I]) Count=0;
             break;
         default:break;
@@ -125,12 +135,12 @@ void FFloorPlay::QueueDraws(int32 Landed)
     }
 }
 
-// Whatever is left in the bag. The two reserves are drawn like any other die.
+// Whatever is left in the bag.
 TArray<int32> FFloorPlay::DrawPool() const
 {
     TArray<int32> Pool;
     for(int32 Id=0;Id<Route.Bag.Num();++Id)
-        if(Id!=Hand.SentAway() && !Hand.Slots.Contains(Id)) Pool.Add(Id);
+        if(!Hand.Slots.Contains(Id)) Pool.Add(Id);
     return Pool;
 }
 
@@ -161,20 +171,8 @@ void FFloorPlay::LandDrawn(int32 Slot,int32 Value)
     Hand.LandDrawn(Slot,Value);
     const auto& Die=Route.Bag[Hand.Slots[Slot]];
     if(DrawSource==124 && !Die.bCursedLocked && !FFloorDie::Guards(Die.Kind)) Hand.BankAttack+=4;
+    Snare();
     QueueDraws(1<<Slot);
-}
-
-// Read the physical first throw, never a later reroll or a previewed edit.
-static void OrderDraughtBench(FFloorPlay& Play)
-{
-    auto& Hand=Play.Hand;
-    if(Play.bForecast || Hand.LastMask || Play.PriorSum<=0 || Hand.Bench.Num()<2) return;
-    for(int32 I=0;I<Hand.Slots.Num();++I){
-        const auto& Die=Play.Route.Bag[Hand.Slots[I]];
-        if(Die.Kind!=106 || Die.bCursedLocked || Play.BeforeRoll[I]*Hand.PriorCount()>=Play.PriorSum) continue;
-        for(int32 J=Hand.Bench.Num()-1;J>0;--J) Hand.Bench.Swap(J,Play.Route.Random.RandRange(0,J));
-        break;
-    }
 }
 
 // Only after the throw is released. A cancelled drag consumes no RNG.
@@ -183,13 +181,7 @@ void FFloorPlay::BeginReroll(int32 Mask)
     if(Mask<=0 || Mask>Hand.All() || bPrimed || Hand.bMoreRerolls || BeforeRoll.IsEmpty() ||
        BeforeRoll.Num()!=Hand.Slots.Num() || !CanReroll()) return;
     if(!bForceRoll && Rerolls++>=FreeRolls()) Energy=FMath::Max(0,Energy-1);
-    TArray<int32> Forecast;
-    if(SlotOf(106)>=0){
-        OrderDraughtBench(*this);
-        Forecast=MoveTemp(Hand.Bench);
-    }
     Hand.AllowReroll();
-    Hand.Bench=MoveTemp(Forecast);
     if(!bForceRoll) Hand.Kept=(~Mask)&Hand.All();
     Queue.Reset();
     if(GearN(13)) for(int32 I=0;I<Hand.Slots.Num();++I) if(BeforeRoll[I]==6 && !Route.Bag[Hand.Slots[I]].bCursedLocked){
@@ -225,7 +217,26 @@ void FFloorPlay::BeginReroll(int32 Mask)
     SortCues();
 }
 
-void FFloorPlay::PrepareCast(bool Split)
+int32 FFloorPlay::CopyFrom(int32& Sheet) const
+{
+    Sheet=INDEX_NONE;
+    // Once a round, with its last strike, and only if the fight goes on.
+    if(Gate>=0 || (Halved() && !bSecond) || Route.Bag.Num()>=FullBag || Result.Values.Num()!=Hand.Slots.Num()) return INDEX_NONE;
+    const auto Live=[&](int32 I){return !(Result.DisabledMask&(1<<I)) && !Route.Bag[Hand.Slots[I]].bCursedLocked;};
+    for(int32 I=0;I<Hand.Slots.Num() && Sheet<0;++I)
+        if(Route.Bag[Hand.Slots[I]].Kind==FFloorDie::Carbon && Live(I) && Result.Values[I]>=5) Sheet=I;
+    if(Sheet<0) return INDEX_NONE;
+    int32 Best=INDEX_NONE, Worth=INDEX_NONE;
+    for(int32 I=0;I<Hand.Slots.Num();++I){
+        const int32 Kind=Route.Bag[Hand.Slots[I]].Kind;
+        if(Kind==FFloorDie::Carbon || !Live(I)) continue;
+        const int32 Value=FFloorDie::TierOf(Kind)*100+Result.Values[I];
+        if(Value>Worth){Worth=Value;Best=I;}
+    }
+    return Best;
+}
+
+void FFloorPlay::PrepareCast()
 {
     Queue.Reset();
     CueIndex=Gate=INDEX_NONE;
@@ -234,7 +245,7 @@ void FFloorPlay::PrepareCast(bool Split)
         Result={};
         return;
     }
-    if(Split && CanSplit()) bDebt=true;
+    if(Halved()) bDebt=true;
     Refresh();
     if(Result.Values.IsEmpty()) return;
     const TArray<int32>* Previous=&BeforeRoll;
@@ -267,6 +278,9 @@ void FFloorPlay::PrepareCast(bool Split)
     }
     // Dice that only add to the total stay out of the queue. The score already
     // shows them, and a raised face plays after the strike that earned it.
+    int32 Sheet;
+    if(const int32 From=CopyFrom(Sheet);From>=0 && NetDamage()<Route.EnemyHP)
+        AddCue(Sheet,TEXT("复制 ")+Route.Bag[Hand.Slots[From]].Name(),1<<From);
     if(bDebt) AddGearCue(FFloorGear::Debt,bSecond?TEXT("次击减半"):TEXT("首击减半"));
     SortCues();
 }
@@ -276,10 +290,6 @@ void FFloorPlay::ApplyStrike()
     // A release supplies one physical snapshot. Consume it once even if a
     // reveal is replayed, including a gate or a fully absorbed first hit.
     if(BeforeRoll.IsEmpty() || Result.Values.Num()!=BeforeRoll.Num() || Route.EnemyHP<=0) return;
-    if(Gate<0 && SlotOf(106)>=0){
-        OrderDraughtBench(*this);
-        bForecast=true;
-    }
     BeforeRoll.Reset();
     Grown.Reset();
     LevelUp=FIntPoint::ZeroValue;
@@ -295,6 +305,7 @@ void FFloorPlay::ApplyStrike()
     Route.EnemyHP-=Hit;
     Damage+=Hit;
     AnchorHit=Counter=0;
+    Copied=INDEX_NONE;
     if(Gate>=0){bGateUsed=true; return;}
     // Grow only after a committed hit, never during a preview or gate opener.
     if(Result.TriggerKinds.Contains(100)) for(int32 I=0;I<Hand.Slots.Num();++I){
@@ -347,6 +358,12 @@ void FFloorPlay::ApplyStrike()
     bool Ember=false;
     for(int32 I=0;I<Hand.Slots.Num();++I) if((Hand.Kept&(1<<I)) && Route.Bag[Hand.Slots[I]].Kind==102 && !(Result.DisabledMask&(1<<I))) Ember=true;
     CarryNext=FMath::Max(0,Result.Block-Incoming)/(Ember?1:2);
-    PriorSum=0;
-    for(int32 V:Result.Values) PriorSum+=V;
+    // Joins the end of the bag, so every index in play stays where it was.
+    int32 Sheet;
+    if(const int32 From=CopyFrom(Sheet);From>=0 && Route.EnemyHP>0 && Route.HP>0){
+        FFloorDie Copy=Route.Bag[Hand.Slots[From]];
+        Copy.bCopy=true;
+        Copied=Copy.Kind;
+        Route.Bag.Add(MoveTemp(Copy));
+    }
 }

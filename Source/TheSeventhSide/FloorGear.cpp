@@ -7,7 +7,7 @@ namespace GearRules
 {
     enum class EWhen : uint8
     {
-        Pair, TwoPairs, Triple, Different, LowShields, SmallBag, Bench, OneReroll,
+        Pair, TwoPairs, Triple, Different, LowShields, SmallBag, Newcomers, OneReroll,
         FirstThrow, Always, HighTotal, Retained, External,
         TwinShields, LowSwords, NoSix, KeptTwo, SwordSix, SameParity, BigBag, WideReroll
     };
@@ -34,13 +34,13 @@ namespace GearRules
         {EWhen::Different,  TEXT("棱镜"),   TEXT("凑成散点或顺子时，攻击 +4。"),             4, 0},
         {EWhen::LowShields, TEXT("救生圈"), TEXT("至少两颗防御骰，且平均不超过 2 点时，格挡 +2。"),        0, 2},
         {EWhen::SmallBag,   TEXT("皮筋"),   TEXT("骰袋里不超过 7 颗骰子时，攻击 +1。"),            1, 0},
-        {EWhen::Bench,      TEXT("接力哨"), TEXT("换上替补骰时，攻击 +3，格挡 +1。"),              3, 1},
+        {EWhen::Newcomers,  TEXT("接力哨"), TEXT("至少三颗骰子上轮没上场时，攻击 +3，格挡 +1。"),              3, 1},
         {EWhen::OneReroll,  TEXT("胶卷"),   TEXT("只重掷一颗骰子时，攻击 +2。"),                  2, 0},
         {EWhen::FirstThrow, TEXT("纪念章"), TEXT("本轮没有重掷时，攻击 +2，格挡 +1。"),            2, 1},
         {EWhen::Retained,   TEXT("铅坠"),   TEXT("每颗保留骰提供 2 点格挡，每轮重掷次数 −1。"),    0, 2},
         {EWhen::Always,     TEXT("防水壳"), TEXT("每轮格挡 +2，攻击 −3。"),                      -3, 2},
         {EWhen::HighTotal,  TEXT("闪光灯"), TEXT("总点数达到 24 时，攻击 +5，格挡 −3。"),          5,-3},
-        {EWhen::External,   TEXT("欠条"),   TEXT("每轮可重掷后再次出手，两次攻防均减半。"),       0, 0},
+        {EWhen::External,   TEXT("欠条"),   TEXT("每轮自动掷两次、打两次，每次攻防减半，重掷次数各算各的。"),       0, 0},
         {EWhen::External,   TEXT("锚链断环"), TEXT("重掷时场上有 6，额外造成 1 点穿透伤害。"),     0, 0},
         {EWhen::External,   TEXT("显影药水"), TEXT("复制或重刻一颗骰子时获得 1 层标记，每次出手消耗 1 层，攻击 +2。"), 0, 0},
         {EWhen::External,   TEXT("旧账本残页"), TEXT("本局首次有骰子落单计分时，能量 +1。"),       0, 0},
@@ -87,7 +87,7 @@ FFloorHeroes::FReward FFloorGear::ComboReward(int32 Hero,int32 Row,TConstArrayVi
 }
 
 void FFloorGear::Apply(TConstArrayView<int32> Gear,FFloorResult& Out,int32 BagSize,
-                       int32 RerollMask,bool bSubstitution,int32 Kept)
+                       int32 RerollMask,int32 Newcomers,int32 Kept)
 {
     if(Out.Values.IsEmpty()) return;
     const int32 Total=Out.Values.Num(), All=(1<<Total)-1;
@@ -113,9 +113,9 @@ void FFloorGear::Apply(TConstArrayView<int32> Gear,FFloorResult& Out,int32 BagSi
             return GearRules::MatchesCombo(When,Row) || (When==W::Different && Out.bScatter);
         case W::LowShields: return Low(Shields);
         case W::SmallBag: return BagSize<=7;
-        case W::Bench: return bSubstitution;
+        case W::Newcomers: return Newcomers>=3;
         case W::OneReroll:
-            return !bSubstitution && RerollMask>0 && FMath::IsPowerOfTwo(uint32(RerollMask));
+            return RerollMask>0 && FMath::IsPowerOfTwo(uint32(RerollMask));
         case W::FirstThrow: return RerollMask==0;
         case W::HighTotal: return Sum>=24;
         case W::Retained: return Held>0;
@@ -134,7 +134,7 @@ void FFloorGear::Apply(TConstArrayView<int32> Gear,FFloorResult& Out,int32 BagSi
             for(int32 I=0;I<Total;++I) if((Out.DisabledMask&(1<<I)) || (Out.Values[I]^Out.Values[0])&1) return false;
             return true;
         case W::BigBag: return BagSize>=12;
-        case W::WideReroll: return !bSubstitution && FMath::CountBits64(uint64(RerollMask&All))>=3;
+        case W::WideReroll: return FMath::CountBits64(uint64(RerollMask&All))>=3;
         }
         return false;
     };

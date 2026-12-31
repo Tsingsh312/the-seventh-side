@@ -189,39 +189,14 @@ void AAfterHoursHUD::DrawCombat(AAfterHoursMode& G)
     B.FloatingLabel(FString::Printf(TEXT("第 %d 轮"),D.Round),{324,36},18,Mist);
     B.Coins({396,36},20,Gold);
     B.FloatingLabel(FString::FromInt(R.Gold),{416,36},20,Gold,52,0);
-    Button({489,36},50,A::Bag,0,E::Bag,FString());
+    Button({486,36},76,A::Bag,0,E::Die,FString::FromInt(R.Bag.Num()));
     const bool Help=Over({541,36},50,50,A::Help);
     B.FloatingLabel(TEXT("?"),{541,Help?34.:36.},Help?27:24,Help?Gold:Paper,46,.5f,Help?1.f:0.f);
 
-    const bool Offer=Ready && !Cue && F.Reserve<0 && !F.Lesson.Active();
-    const bool Cable=Offer && F.Cable>=0 && F.CanReroll();
-    const bool Debt=Offer && F.CanSplit();
     if(Ready){
-        if(F.Reserve>=0){
-            Button({400,864},254,A::Reserve,F.Reserve,E::Back,TEXT("取消替补"));
-        }else{
-            if(D.CanThrow() && F.CanReroll() && G.Keeps.Num()<Total)
-                Button({311,864},160,A::Toss,0,E::Reroll,FString::Printf(TEXT("重掷  %d"),Total-G.Keeps.Num()));
-            Button({484,864},154,A::Cast,0,E::Sword,TEXT("出手"),true);
-        }
-        if(Cable) Button({-182,811},210,A::ReleaseCable,0,E::Release,FString::Printf(TEXT("耗1次重掷解锁 · 反击%d"),FFloorPlay::CableHit),false,36);
-        if(Debt) Button({Cable?33.:-182.,811},198,A::Debt,0,E::Count,TEXT("欠条 · 两击减半"),false,36);
-        if(F.CanSubstitute()) for(int32 I=0;I<F.Hand.Bench.Num();I++){
-            const auto& Sub=R.Bag[F.Hand.Bench[I]];
-            if(Button({446-I*203.,811},194,A::Reserve,I,E::Back,Sub.Name(),F.Reserve==I,36)){
-                B.Bar({334,758},464,50,Ink);
-                for(int J=0;J<6;J++) B.Face(Sub.Faces[J]-'0',{124+J*25.,758},24,Paper);
-                B.Description(Sub.Info(),{410,758},16,Paper,292);
-            }
-        }
-    }
-    if(Ready && !(Cable && Debt) && (!P.Extra.IsEmpty() || P.Pass || F.Hand.BankAttack || F.Hand.BankBlock)){
-        FString Trigger=P.Extra;
-        // Dice that went back into the bag leave their pips here.
-        if(F.Hand.BankAttack) Trigger=FString::Printf(TEXT("记下攻击 %d   "),F.Hand.BankAttack)+Trigger;
-        if(F.Hand.BankBlock) Trigger=FString::Printf(TEXT("记下格挡 %d   "),F.Hand.BankBlock)+Trigger;
-        if(P.Pass) Trigger+=FString::Printf(TEXT("  → %d"),P.Pass);
-        B.FloatingLabel(Trigger,{Cable||Debt?30.:0.,811},17,Paper,Cable||Debt?196:218);
+        if(D.CanThrow() && F.CanReroll() && G.Keeps.Num()<Total)
+            Button({311,864},160,A::Toss,0,E::Reroll,FString::Printf(TEXT("重掷  %d"),Total-G.Keeps.Num()));
+        Button({484,864},154,A::Cast,0,E::Sword,TEXT("出手"),true);
     }
     if(G.bHold && !G.bRelease){
         B.Box({-8,810},252,3,B.Rim);
@@ -260,7 +235,7 @@ void AAfterHoursHUD::DrawCombat(AAfterHoursMode& G)
         const bool Die=!Gear && Cue->Slot>=0 && Cue->Slot<Total && F.Hand.Slots.IsValidIndex(Cue->Slot);
         // A relay or pigeon acts from inside the bag, so it enters from there.
         const bool Relay=!Gear && !Die && !Cue->After.IsEmpty();
-        const V BagIcon(489,36);
+        const V BagIcon(472,36);
         V Source;
         if(Die) Source=Centers[Cue->Slot];
         else if(Relay) Source=BagIcon;
@@ -364,7 +339,7 @@ void AAfterHoursHUD::DrawCombat(AAfterHoursMode& G)
         if(Choosing&&!Kept){B.FloatingMark(E::Reroll,Point,21,Mist);Point.X+=23;}
         if(Named) B.FloatingLabel(Name,Point+V(Tag*.5-13,0),16,B.Tier(FFloorDie::TierOf(R.Bag[F.Hand.Slots[I]].Kind)),Tag-2);
     }
-    if(Player && G.GlowHover>=0 && F.Reserve<0 && F.DiePress.Slot<0){
+    if(Player && G.GlowHover>=0 && F.DiePress.Slot<0){
         const auto& Die=R.Bag[F.Hand.Slots[G.GlowHover]];
         const auto Center=Centers[G.GlowHover];
         const double U=FMath::Clamp(Center.X,-373.,373.);
@@ -372,7 +347,7 @@ void AAfterHoursHUD::DrawCombat(AAfterHoursMode& G)
         if(Die.Kind || Die.Faces!=TEXT("123456")){
             B.Bar(Tip,420,82,Ink);
             const int32 Only=FFloorDie::OwnerOf(Die.Kind);
-            B.Label(Die.Name()+(Only<0?FString():TEXT("    ")+FString(FFloorHeroes::Name(Only))+TEXT("专属")),
+            B.Label(Die.Name()+(Only<0?FString():TEXT("    ")+FString(FFloorHeroes::Name(Only))),
                 Tip-V(0,25),17,B.Tier(FFloorDie::TierOf(Die.Kind)),400);
             B.Description(Die.Kind==14 && F.Hand.bTimeUsed?TEXT("本局已用"):Die.Info(),Tip+V(0,11),17,Paper,400);
         }

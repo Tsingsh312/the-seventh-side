@@ -2,6 +2,7 @@
 #include "RunSnapshot.h"
 #include "DiceGeometry.h"
 #include "FloorGear.h"
+#include "TableSound.h"
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
 #include "Misc/Crc.h"
@@ -124,8 +125,17 @@ namespace RunFile
         int32 Layer=R.Layer, Difficulty=R.Difficulty;
         bool Legacy=Schema==1 || R.bLegacyMap;
         if(Schema>=2){RUN_FIELD(Layer);RUN_FIELD(Difficulty);RUN_FIELD(Legacy);}
+        // Maps are rebuilt from the seed. A run begun with two shops a layer
+        // keeps them until it leaves that layer. Its save has no such field.
+        bool FewShops=IO.Reading || R.bFewShops;
+        bOldCable=IO.Reading && !IO.Root->HasField(TEXT("FewShops"));
+        if(!IO.Reading || IO.Root->HasField(TEXT("FewShops"))) RUN_FIELD(FewShops);
+        // Opponents are part of the map too. Older saves meet the first four
+        // and the old boss prints until the layer ends.
+        bool OldCast=IO.Reading || R.bOldCast;
+        if(!IO.Reading || IO.Root->HasField(TEXT("OldCast"))) RUN_FIELD(OldCast);
         if(!IO.Good || !FMath::IsWithinInclusive(Layer,1,3) || !FMath::IsWithinInclusive(Difficulty,0,3)) return false;
-        if(IO.Reading) R.Start(F.Seed,F.Hero,Difficulty,Layer,Legacy);
+        if(IO.Reading) R.Start(F.Seed,F.Hero,Difficulty,Layer,Legacy,FewShops,OldCast);
         if(Schema>=2){
             RUN_FIELD(R.Gold); RUN_FIELD(R.PaidRemovals); RUN_FIELD(R.PriorFights); RUN_FIELD(R.Marks);
             RUN_FIELD(R.ShopDice); RUN_FIELD(R.ShopGear); RUN_FIELD(R.ShopSold); RUN_FIELD(R.bShopRolled);
@@ -135,12 +145,12 @@ namespace RunFile
             else{
                 TArray<int32> Counts;
                 Counts.Init(0,R.Copies.Num());
-                for(const auto& Die:R.Bag) if(Counts.IsValidIndex(Die.Kind)) ++Counts[Die.Kind];
+                for(const auto& Die:R.Bag) if(!Die.bCopy && Counts.IsValidIndex(Die.Kind)) ++Counts[Die.Kind];
                 for(int32 I=0;I<Counts.Num();++I) Counts[I]=FMath::Max(Counts[I],R.Copies[I]);
                 IO.Field(TEXT("copies_acquired_in_run"),Counts);
             }
             // Later dice have never been acquired by an older run.
-            if(IO.Reading && Schema<3 && R.Copies.Num()==114) R.Copies.SetNumZeroed(FFloorDie::Count);
+            if(IO.Reading && ((Schema<3 && R.Copies.Num()==114) || R.Copies.Num()==FFloorDie::Carbon)) R.Copies.SetNumZeroed(FFloorDie::Count);
             RUN_FIELD(F.Energy); RUN_FIELD(F.bLedger);
             if(!IO.Good || R.Gold<0 || R.Gold>1000000 || R.PaidRemovals<0 || R.PaidRemovals>512 || R.PriorFights<0 ||
                R.PriorFights>100 || R.Marks<0 || R.Marks>10000 || F.Energy<0 || F.Energy>10000 ||
@@ -155,7 +165,10 @@ namespace RunFile
             }
         }
 
-        RUN_FIELD(F.Page); RUN_FIELD(F.Damage); RUN_FIELD(F.Guarded); RUN_FIELD(F.Lost); RUN_FIELD(F.Swaps);
+        RUN_FIELD(F.Page); RUN_FIELD(F.Damage); RUN_FIELD(F.Guarded); RUN_FIELD(F.Lost);
+        // Reserve dice are gone. Their keys stay, so either build reads the file.
+        int32 Unused=0;
+        IO.Field(TEXT("F.Swaps"),Unused);
         RUN_FIELD(H.bTimeUsed); RUN_FIELD(F.bLesson);
         RUN_FIELD(R.Random); RUN_FIELD(R.Loot); RUN_FIELD(R.GearRoll);
         RUN_FIELD(R.HP); RUN_FIELD(R.EnemyHP); RUN_FIELD(R.MaxEnemyHP); RUN_FIELD(R.Enemy); RUN_FIELD(R.Cap);
@@ -169,11 +182,11 @@ namespace RunFile
         int32 WorkType=int32(R.Work);
         TArray<int32> Kinds,Actions;
         TArray<FString> Prints;
-        TArray<bool> Cursed, Crafted;
+        TArray<bool> Cursed, Crafted, Copied;
         TArray<int32> Liquid;
         if(!IO.Reading){
             for(const auto& Die:R.Bag){Kinds.Add(Die.Kind); Prints.Add(Die.Faces);
-                Cursed.Add(Die.bCursedLocked);Crafted.Add(Die.bArtisanModified);Liquid.Add(Die.Liquid);}
+                Cursed.Add(Die.bCursedLocked);Crafted.Add(Die.bArtisanModified);Liquid.Add(Die.Liquid);Copied.Add(Die.bCopy);}
             for(const auto& C:R.Choices) Actions.Append({int32(C.Action),C.A,C.B});
         }
         RUN_FIELD(WorkType); RUN_FIELD(Kinds); RUN_FIELD(Prints); RUN_FIELD(Actions);
@@ -181,6 +194,10 @@ namespace RunFile
             IO.Field(TEXT("is_cursed_locked"),Cursed);
             IO.Field(TEXT("artisan_modified"),Crafted);
             RUN_FIELD(Liquid);
+            // Only a fight has copies. Runs without the field have none.
+            if(!IO.Reading || IO.Root->HasField(TEXT("Copied"))) RUN_FIELD(Copied);
+            else Copied.Init(false,Kinds.Num());
+            if(Copied.Num()!=Kinds.Num() || (!R.bCombat && Copied.Contains(true))) return false;
             if(Cursed.Num()!=Kinds.Num() || Crafted.Num()!=Kinds.Num() || Liquid.Num()!=Kinds.Num()) return false;
         }
         if(!IO.Good || WorkType<0 || WorkType>int32(FFloorRoute::EWork::Artisan) ||
@@ -201,7 +218,8 @@ namespace RunFile
                 Die.Faces=Prints[I];
                 if(Schema==1) ++R.Copies[Die.Kind];
                 else{
-                    if(++Owned[Die.Kind]>R.Copies[Die.Kind]) return false;
+                    Die.bCopy=Copied[I];
+                    if(!Die.bCopy && ++Owned[Die.Kind]>R.Copies[Die.Kind]) return false;
                     Die.bCursedLocked=Cursed[I];
                     Die.bArtisanModified=Crafted[I];
                     Die.Liquid=Liquid[I];
@@ -235,10 +253,15 @@ namespace RunFile
             int32 LegacyMod=INDEX_NONE;
             IO.Field(TEXT("F.Mod"),LegacyMod);
             if(LegacyMod<INDEX_NONE) return false;
-            RUN_FIELD(F.Reserve);
-            RUN_FIELD(H.Slots); RUN_FIELD(H.Bench); RUN_FIELD(H.Relay); RUN_FIELD(H.bEvenUsed);
-            RUN_FIELD(H.Rerolled); RUN_FIELD(H.SubSlot); RUN_FIELD(H.SentOff);
+            int32 Reserve=INDEX_NONE, SubSlot=INDEX_NONE, SentOff=INDEX_NONE;
+            TArray<int32> Bench;
+            IO.Field(TEXT("F.Reserve"),Reserve);
+            IO.Field(TEXT("H.Bench"),Bench); IO.Field(TEXT("H.SubSlot"),SubSlot); IO.Field(TEXT("H.SentOff"),SentOff);
+            RUN_FIELD(H.Slots); RUN_FIELD(H.Relay); RUN_FIELD(H.bEvenUsed);
+            RUN_FIELD(H.Rerolled);
             RUN_FIELD(H.First); RUN_FIELD(H.Current); RUN_FIELD(H.PrevSlots); RUN_FIELD(H.PrevValues);
+            // A reserve brought on by an older build had no first throw of its own.
+            if(IO.Reading && H.First.IsValidIndex(SubSlot) && H.Current.IsValidIndex(SubSlot)) H.First[SubSlot]=H.Current[SubSlot];
             RUN_FIELD(Held);
             if(Schema>=3){
                 RUN_FIELD(H.bRoles); RUN_FIELD(H.BankAttack); RUN_FIELD(H.BankBlock); RUN_FIELD(H.Drawn);
@@ -248,13 +271,14 @@ namespace RunFile
             if(Schema>=2){
                 RUN_FIELD(H.Carry); RUN_FIELD(H.Kept); RUN_FIELD(H.Noise); RUN_FIELD(H.bPlateSpent);
                 RUN_FIELD(H.PriorRoll); RUN_FIELD(H.LastMask); RUN_FIELD(H.bMoreRerolls);
-                RUN_FIELD(F.EnemyShield); RUN_FIELD(F.Rerolls); RUN_FIELD(F.AnchorHit); RUN_FIELD(F.PriorSum);
+                RUN_FIELD(F.EnemyShield); RUN_FIELD(F.Rerolls); RUN_FIELD(F.AnchorHit);
+                bool Forecast=false;
+                IO.Field(TEXT("F.PriorSum"),Unused); IO.Field(TEXT("F.bForecast"),Forecast);
                 RUN_FIELD(F.Counter); RUN_FIELD(F.DebtShield); RUN_FIELD(F.Cable); RUN_FIELD(F.bGateUsed);
-                RUN_FIELD(F.bDebt); RUN_FIELD(F.bSecond); RUN_FIELD(F.bForecast);
+                RUN_FIELD(F.bDebt); RUN_FIELD(F.bSecond);
                 if((H.Kept&Outside) || (H.LastMask&Outside) ||
                    (H.PriorRoll.Num() && !RunFile::Pips(H.PriorRoll,Laid,FFloorDie::MaxFace)) ||
                    H.Noise<0 || H.Noise>3 || H.Carry<0 || H.Carry>100000 || F.Rerolls<0 || F.Rerolls>10000 ||
-                   F.PriorSum<0 || F.PriorSum>FFloorHand::Table*FFloorDie::MaxFace ||
                    F.Counter<0 || F.Counter>100000 || F.AnchorHit<0 || F.AnchorHit>100000 ||
                    F.DebtShield<0 || F.DebtShield>100000 || (!F.bSecond && F.DebtShield) ||
                    F.Cable<INDEX_NONE || F.Cable>=Laid || F.EnemyShield<0 || F.EnemyShield>1000 || (F.bSecond && !F.bDebt)) return false;
@@ -289,12 +313,12 @@ namespace RunFile
         using RunFile::Pips;
         auto& R=F.Route;
         auto& H=F.Hand;
-        for(int32 Total:{F.Damage,F.Guarded,F.Lost,F.Swaps})
+        for(int32 Total:{F.Damage,F.Guarded,F.Lost})
             if(Total<0 || Total>1000000) return false;
-        if(R.HP<1 || R.HP>90 || R.Enemy<0 || R.Enemy>4 || R.EnemyHP<0 || R.EnemyHP>R.MaxEnemyHP ||
+        if(R.HP<1 || R.HP>90 || R.Enemy<0 || R.Enemy>=FFloorRoute::Cast || R.EnemyHP<0 || R.EnemyHP>R.MaxEnemyHP ||
            R.MaxEnemyHP<1 || R.MaxEnemyHP>300 || R.Cap<1 || R.Cap>100 || R.Bandages<0 || R.Bandages>1 ||
            R.Wins<0 || R.Wins>512 || R.Fights!=R.Wins+int32(R.bCombat) ||
-           R.EventCount<0 || R.EventCount>512 || R.Removed<0 || R.Removed>512 || (R.Defeated&~7) ||
+           R.EventCount<0 || R.EventCount>512 || R.Removed<0 || R.Removed>512 || (R.Defeated&~0x7E7) ||
            R.WorkLeft<0 || R.WorkLeft>2 || (R.HoldMask&~31) || (R.TrialDice.Num() && !Pips(R.TrialDice)) ||
            R.Selected<0 || R.Selected>=64 || R.TradeIndex<0 || R.TradeIndex>=64 ||
            R.PendingGear<INDEX_NONE || R.PendingGear>=FFloorGear::Count || (R.Mementos&~3) ||
@@ -390,6 +414,8 @@ namespace RunFile
         }
         const int32 Laid=H.Slots.Num(), Outside=~H.All();
         R.bLegacyRound=Schema<4;
+        // The prints on the table depend on the round being played.
+        R.Turn=FMath::Clamp(D.Round,1,10000);
         const int32 Opening=H.bRoles?FMath::Min(R.bLegacyRound?6:R.HandSize(),R.Bag.Num()):5;
         const int32 Count=R.bLegacyRound?5:R.EnemyDice();
         const int32 Highest=R.bLegacyRound?6:9;
@@ -401,11 +427,11 @@ namespace RunFile
            D.Round<1 || D.Round>10000 || D.Rolls<0 || D.Rolls>2 ||
            !Pips(D.NpcHand,Count,Highest) || !Pips(F.RivalFirst,Count,Highest) ||
            (F.RivalKeep&~((1<<Count)-1)) || (Held&Outside) || (Held && !D.Rolls) || (H.Rerolled&Outside) ||
-           (H.Rerolled!=0 && !D.Rolls) || (!H.Rerolled && D.Rolls==2) || H.Bench.Num()>2 ||
+           (H.Rerolled!=0 && !D.Rolls) || (!H.Rerolled && D.Rolls==2) ||
            !Rolled(H.First,D.Rolls?Laid:0) || !Rolled(H.Current,D.Rolls?Laid:0) ||
            (H.PrevSlots.IsEmpty()!=(D.Round==1)) || H.PrevSlots.Num()>FFloorHand::Table ||
            !Rolled(H.PrevValues,H.PrevSlots.Num()) ||
-           H.Relay<0 || H.Relay>FFloorDie::MaxFace || (F.Reserve!=INDEX_NONE && !H.Bench.IsValidIndex(F.Reserve))) return false;
+           H.Relay<0 || H.Relay>FFloorDie::MaxFace) return false;
         if(!R.bLegacyRound){
             if(!D.Rolls && (Laid!=Opening || H.Drawn)) return false;
             if(F.RivalKeep!=R.EnemyKeep(F.RivalFirst)) return false;
@@ -416,19 +442,16 @@ namespace RunFile
                    ((F.RivalKeep&(1<<I)) && F.RivalFirst[I]!=D.NpcHand[I])) return false;
             }
         }
-        if((H.SubSlot==INDEX_NONE)!=(H.SentOff==INDEX_NONE) || H.bMoreRerolls ||
+        if(H.bMoreRerolls ||
            (H.LastMask&~H.Rerolled) || (H.Rerolled!=0)!=(H.LastMask!=0) ||
            (H.Rerolled!=0)!=(!H.PriorRoll.IsEmpty()) || (!H.Rerolled && H.Current!=H.First) ||
-           (!D.Rolls && (F.Reserve!=INDEX_NONE || F.Rerolls || F.bGateUsed || F.bDebt)) ||
+           (!D.Rolls && (F.Rerolls || F.bGateUsed || F.bDebt)) ||
            (H.Rerolled && !F.Rerolls && !F.bGateUsed && !F.bSecond)) return false;
-        if(H.SubSlot!=INDEX_NONE && (!H.Slots.IsValidIndex(H.SubSlot) || !R.Bag.IsValidIndex(H.SentOff) ||
-            !(H.Rerolled&(1<<H.SubSlot)))) return false;
         TSet<int32> InPlay;
-        for(const auto* List:{&H.Slots,&H.Bench}) for(int32 Id:*List){
+        for(int32 Id:H.Slots){
             if(!R.Bag.IsValidIndex(Id) || InPlay.Contains(Id)) return false;
             InPlay.Add(Id);
         }
-        if(InPlay.Contains(H.SentOff)) return false;
         TSet<int32> Previous;
         for(int32 Id:H.PrevSlots){
             if(!R.Bag.IsValidIndex(Id) || Previous.Contains(Id)) return false;
@@ -456,6 +479,9 @@ namespace RunFile
             }
         }
         MigrateGate();
+        // The cable used to pull back only when asked. Older rounds hold it
+        // without the pull that now comes with it.
+        if(bOldCable && F.Cable>=0 && !F.Counter && !F.bGateUsed && !F.bSecond) F.Counter=FFloorPlay::CableHit;
         if(D.Rolls){
             F.Refresh();
         }
@@ -572,8 +598,10 @@ bool FFloorCatalogueSaveTest::RunTest(const FString& Parameters)
 bool AAfterHoursMode::CanSaveRun() const
 {
     const auto& R=Floor.Route;
+    // A die still rolling over to its new face has no pose worth keeping.
+    for(const auto& Turn:Turns) if(Turn.bOn && !Turn.bDone) return false;
     return bFloor && !Floor.bSelecting && !R.bEnded && !R.Trail.IsEmpty() &&
-        !Floor.Act.On() && !Floor.Lesson.Active() && !bRolling && !bDrawing && !bHold && !bDragPending && !bCollectNpc &&
+        !Floor.Act.On() && !TrialThrow.Mask && !Floor.Lesson.Active() && !bRolling && !bDrawing && !bHold && !bDragPending && !bCollectNpc &&
         Floor.View.Slot<0 && Floor.View.Drag<0 && Floor.DiePress.Slot<0 &&
         // BeforeRoll is captured anew at release/cast. Never checkpoint a
         // partially consumed forced throw, queued cue or committed strike.
@@ -664,6 +692,8 @@ bool AAfterHoursMode::LoadRun()
     for(auto& Glow:KeepGlows) Glow->SetHiddenInGame(true);
     for(auto& Glow:RivalGlows) Glow->SetHiddenInGame(true);
     SyncKeepGlows();
+    ClimbStep=0;
+    RankHeard=Floor.Route.bCombat && Duel.Rolls?Sound::RankOf(Floor.Result.ComboRow):0;
     UE_LOG(LogTemp,Display,TEXT("RUN: loaded node=%d rolls=%d held=%d backup=%d"),
         Floor.Route.Nodes,Duel.Rolls,Data.Held,int32(Backup));
     return true;

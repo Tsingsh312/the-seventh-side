@@ -43,6 +43,7 @@ void AAfterHoursMode::FloorCheck(APlayerController* PC,float Dt)
         }
     }
     if(FParse::Param(FCommandLine::Get(),TEXT("CueCheck")) && RunCueCheck()) return;
+    if(FParse::Param(FCommandLine::Get(),TEXT("RivalCheck")) && RunRivalCheck()) return;
     if(bRolling && TestPhase==2 && R.Fights==1 && Duel.Round==1 && Elapsed>.14f && Keeps.Num()){
         Shot(TEXT("HeldRoll"));TestPhase=44;
     }
@@ -268,14 +269,14 @@ void AAfterHoursMode::FloorCheck(APlayerController* PC,float Dt)
             Shot(TEXT("End")); TestPhase=9;return;
         }
         const bool Won=R.bWon;
-        const int32 Wins=R.Wins, Swaps=Floor.Swaps;
+        const int32 Wins=R.Wins;
         if(Won) FloorAction(A::Remember,1);
         FloorAction(A::Restart);
         if(!R.bCombat || R.IsMap() || R.Current!=R.Entrance || R.Enemy!=0 || R.Fights!=1 ||
            R.HP!=90 || R.Bag.Num()!=4+int32(R.Difficulty>=1) || R.Nodes!=1 || R.Wins || Floor.Hand.bTimeUsed || Sum || Keeps.Num()){
             Fail(TEXT("dirty reset"));return;
         }
-        UE_LOG(LogTemp,Display,TEXT("FLOOR: check complete wins=%d won=%d swaps=%d reset=ok"),Wins,int(Won),Swaps);
+        UE_LOG(LogTemp,Display,TEXT("FLOOR: check complete wins=%d won=%d reset=ok"),Wins,int(Won));
         FPlatformMisc::RequestExit(false);
         return;
     }
@@ -343,7 +344,7 @@ void AAfterHoursMode::FloorCheck(APlayerController* PC,float Dt)
                 FPlatformMisc::RequestExit(false);return;
             }
         }else if(TestPhase!=7){
-            Shot(Build?TEXT("Signature"):R.FindOption(Choice::Advance)>=0?TEXT("Spoils"):R.Fights==1 && R.FindOption(Choice::Take)>=0?
+            Shot(Build?TEXT("Signature"):R.Enemy==4?TEXT("Spoils"):R.Fights==1 && R.FindOption(Choice::Take)>=0?
                 TEXT("Reward"):FString::Printf(TEXT("Node%d"),R.Nodes));
             TestPhase=7;return;
         }
@@ -460,9 +461,6 @@ void AAfterHoursMode::FloorCheck(APlayerController* PC,float Dt)
         for(int32 I=0;I<Values.Num();++I) for(int32 J=0;J<Values.Num();++J)
             if(Values[I]>=5 || (I!=J && Values[I]==Values[J])) Mask|=1<<I;
         if(Floor.bLesson && (!Mask || Mask==All)) Mask=3;
-        if(!Floor.Swaps && Floor.CanSubstitute() && Mask!=All){
-            for(int32 I=0;I<Values.Num();I++) if(!(Mask&(1<<I))){Mask=All^(1<<I);break;}
-        }
         if(Mask!=All){
             for(int32 I=0;I<Values.Num();I++) if(Mask&(1<<I)){
                 FVector2D Pt;
@@ -471,15 +469,12 @@ void AAfterHoursMode::FloorCheck(APlayerController* PC,float Dt)
                 Toggle(I);
             }
             TestPhase=1;
-            if(Keeps.Num()==TableCount()-1 && Floor.CanSubstitute()) Shot(TEXT("Bench"));
-            else if(R.Fights==1) Shot(TEXT("First"));
+            if(R.Fights==1) Shot(TEXT("First"));
             return;
         }
     }
     if(TestPhase==1){
-        const bool Swap=Keeps.Num()==TableCount()-1 && Floor.CanSubstitute() && (!Floor.Swaps || R.Bag[Floor.Hand.Bench[0]].Kind);
-        if(Swap) FloorAction(A::Reserve,0);
-        if(!bHold){Floor.Reserve=INDEX_NONE; FloorAction(A::Toss);}
+        FloorAction(A::Toss);
         if(!bHold){Fail(TEXT("reroll rejected"));return;}
         TestPhase=2;return;
     }

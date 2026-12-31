@@ -1,4 +1,5 @@
 #include "AfterHoursMode.h"
+#include "TableSound.h"
 #include "Camera/CameraActor.h"
 #include "Engine/World.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -95,9 +96,16 @@ bool AAfterHoursMode::RunMenuAction(DiceTable::EFloorAction Action,int32 Arg)
         return true;
     }
     if(F.Menu==Menu::Settings && Action==A::SetOption){
-        if(Arg==0) bQuiet=!bQuiet;
+        // Each press turns it down a quarter, then off, then back to full.
+        if(Arg==0){
+            if(bQuiet){bQuiet=false;Volume=DiceTable::Sound::FPreferences::Full;}
+            else if(Volume>1) --Volume;
+            else bQuiet=true;
+        }
         if(Arg==1) bTrails=!bTrails;
         if(Arg==2) bExamples=!bExamples;
+        if(Arg==3) Ambience=Ambience?Ambience-1:DiceTable::Sound::FPreferences::Full;
+        if(Arg==4) bShake=!bShake;
         SavePreferences();
         UE_LOG(LogTemp,Display,TEXT("LOBBY: preferences %d%d%d"),int(!bQuiet),int(bTrails),int(bExamples));
         Chime(523.f,.065f);

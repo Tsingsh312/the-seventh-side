@@ -152,7 +152,7 @@ bool AAfterHoursMode::RunSaveCheck()
            Duel.Round!=Round.Round || Duel.Rolls!=Round.Rolls || Duel.NpcHand!=Round.NpcHand ||
            R.EnemyHP!=Room.EnemyHP || Floor.Incoming!=Before.Incoming || Floor.RivalGuard!=Before.RivalGuard ||
            Floor.RivalFirst!=Before.RivalFirst || Floor.RivalKeep!=Before.RivalKeep ||
-           Floor.Hand.Slots!=Before.Hand.Slots || Floor.Hand.Bench!=Before.Hand.Bench ||
+           Floor.Hand.Slots!=Before.Hand.Slots ||
            Floor.Result.Values!=Before.Result.Values || Floor.Result.Attack!=Before.Result.Attack ||
            Floor.Result.Block!=Before.Result.Block) return Fail(TEXT("turn changed"));
         for(int32 I=0;I<TableCount();I++)

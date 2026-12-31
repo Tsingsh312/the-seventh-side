@@ -56,7 +56,10 @@ int32 FFloorPlay::ReadyOption() const
     case EDesk::Pile: Option=Route.OptionForBag(PickedBag()); break;
     case EDesk::Carve: Option=Route.OptionFor(E::Tune,Desk.Face,Desk.Want); break;
     case EDesk::Swap: Option=Route.OptionFor(E::Exchange,Desk.Face,Desk.Want); break;
-    case EDesk::Trial: Option=Route.FindOption(E::Retry); break;
+    case EDesk::Trial:
+        Option=Route.FindOption(E::Retry);
+        if(Option<0) Option=Route.FindOption(E::Take);
+        break;
     default: break;
     }
     return Option>=0 && Route.OptionPrice(Option)<=Route.Gold?Option:INDEX_NONE;
@@ -84,6 +87,7 @@ bool AAfterHoursMode::DeskAction(EFloorAction Action,int32 Arg)
     auto& Desk=Floor.Desk;
     const EDesk Screen=Floor.Screen();
     if(Action<A::DeskPick || Action>A::DeskConfirm) return false;
+    if(TrialThrow.Mask) return true;
     if(Action==A::DeskPick){
         if(Screen==EDesk::Offer){
             if(Arg<0 || (Arg>=Floor.LootCount() && !(Floor.AtCounter() && Arg==R.FindOption(E::BuyGear)))) return true;
@@ -93,6 +97,13 @@ bool AAfterHoursMode::DeskAction(EFloorAction Action,int32 Arg)
             if(!R.Bag.IsValidIndex(Arg) || Floor.BagLook==Arg) return true;
             Floor.BagLook=Arg;
             Chime(392.f,.04f);
+        }else if(Screen==EDesk::Pile && Arg==INDEX_NONE){
+            // Put the die back without leaving the room.
+            if(Desk.Pick<0) return true;
+            Desk.Pick=INDEX_NONE;
+            Floor.View=FDieDisplay{};
+            DeskCleared=Time;
+            Chime(293.66f,.05f);
         }else if(Screen==EDesk::Pile && R.Bag.IsValidIndex(Arg)){
             const int32 Before=Floor.PickedBag();
             if(R.PendingRemoval()>=0 && Arg!=R.PendingRemoval()){
@@ -140,6 +151,8 @@ void AAfterHoursMode::DeskPress()
     const EDesk Screen=Floor.Screen();
     for(const FFloorHit Hit:Floor.Hits){
         if(!Hit.Contains(Pointer)) continue;
+        // The way out sits where cancel was. A double click must not walk out.
+        if(Hit.Action==A::Choose && DeskCleared>=0 && Time<DeskCleared+.4f) return;
         const int32 Drag=Screen==EDesk::Offer && Hit.Action==A::DeskPick?DisplayUnderPointer():INDEX_NONE;
         FloorAction(Hit.Action,Hit.Arg);
         // Anywhere in the column selects. Keep holding to turn that same die.

@@ -47,7 +47,7 @@ void AAfterHoursHUD::DrawDisplay(AAfterHoursMode& G)
         B.Mark(I::Halo,{U,433},832,Shadow);
         B.FloatingMark(Defense?I::Shield:I::Sword,{U,241},37,Accent);
         const int32 Only=FFloorDie::OwnerOf(Die.Kind);
-        if(Only>=0) B.FloatingLabel(FString(FFloorHeroes::Name(Only))+TEXT("专属"),{U,279},17,B.Mist,300);
+        if(Only>=0) B.FloatingLabel(FFloorHeroes::Name(Only),{U,279},17,B.Mist,300);
         B.FloatingLabel(Die.Name(),{U,317},33,B.Tier(FFloorDie::TierOf(Die.Kind)),370);
         FacesRow(Die,{U,388},44,Top);
         const bool Spent=Die.Kind==101 && Die.Liquid<0;

@@ -49,7 +49,8 @@ namespace DiceTable::Relics
         RELIC_CASE(125,"Cast18",    "Brass",   "Cast10",    "CastInk",  true, .334,24),
         RELIC_CASE(126,"RelicBlack","Cast26",  "CastFoam",  "Iron",     true, .358, 8),
         RELIC_CASE(127,"Cast26",    "Brass",   "Iron",      "CastInk",  true, .338,24),
-        RELIC_CASE(128,"Cast10",    "Cast17",  "Cast13",    "Brass",    false,.366,24)
+        RELIC_CASE(128,"Cast10",    "Cast17",  "Cast13",    "Brass",    false,.366,24),
+        RELIC_CASE(129,"Night",     "CastIvory","CastFoam", "Iron",     true, .358,24)
 #undef RELIC_CASE
     };
     inline const FRecipe* Find(int32 Id)
@@ -853,6 +854,25 @@ namespace DiceTable::Relics
             }
         }
 
+        // 129. Carbon paper: three sheets slipped out of line under one clip.
+        void CarbonPaper()
+        {
+            Round(Body);
+            for(int32 I=0;I<6;I++){
+                const FPrintPlane F(I);
+                for(int32 K=0;K<3;K++){
+                    const double E=.612+.048*K,Slip=.022*K,Lift=.003+.0025*K;
+                    Surface& Part=K==1?Hardware:Detail;
+                    Line(Part,F,-E+.10+Slip,-E,E,-E,.017,Lift);
+                    Line(Part,F,E,-E,E,E-.16-Slip,.017,Lift);
+                }
+                Box(Hardware,F.At(-.18,.682,.002),F.X*.235,F.Y*.034,F.N*.016);
+                for(double S:{-1.,1.}) Box(Detail,F.At(-.18+.155*S,.682,.015),F.X*.022,F.Y*.018,F.N*.006);
+                Line(Hardware,F,-.716,-.505,-.505,-.716,.030,.007);
+                for(int32 J=0;J<6;J++) Line(Detail,F,-.700,-.340+J*.125,-.632,-.340+J*.125,.012,.004);
+            }
+        }
+
         void Sculpt(int32 Kind)
         {
             switch(Kind){
@@ -887,6 +907,7 @@ namespace DiceTable::Relics
                 case 126: BurstCamera();break;
                 case 127: Knocker();break;
                 case 128: EmptyBag();break;
+                case 129: CarbonPaper();break;
                 default: checkNoEntry();break;
             }
         }

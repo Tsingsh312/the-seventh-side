@@ -13,15 +13,22 @@ namespace DiceTable
         bool bGuard=false;
         int32 Look=0;
 
-        // Rival 0..3 are the ordinary opponents, 4..12 the nine bosses.
-        static constexpr int32 FirstLook=200, Rivals=13, Most=9;
+        // Rival 0..3 are the first ordinary opponents and the first elite,
+        // 4..12 the nine bosses, 13..18 later opponents, 19..21 later elites.
+        static constexpr int32 FirstLook=200, FirstBoss=4, FirstLate=13, Rivals=22, Most=9;
         static int32 LookOf(int32 Rival,bool bGuard){return FirstLook+2*Rival+int32(bGuard);}
         static bool Is(int32 Kind){return Kind>=FirstLook && Kind<FirstLook+2*Rivals;}
-        static int32 CountFor(int32 Layer){return 3+2*FMath::Clamp(Layer,1,3);}
-        // Stage is the map zone 0..2 within the layer.
-        static FRivalDie Get(int32 Rival,int32 Layer,int32 Stage,int32 Slot);
+        // Stage is the map zone 0..2 within the layer, below zero for the very
+        // first fight. Old keeps the bosses of a run begun before the late cast.
+        static int32 CountFor(int32 Rival,int32 Layer,bool bOld=false);
+        static FRivalDie Get(int32 Rival,int32 Layer,int32 Stage,int32 Slot,int32 Round=1,bool bOld=false);
+        // Zero where the layer's usual life applies.
+        static int32 LifeOf(int32 Rival);
+        // The one line a player needs when the numbers change between rounds.
+        static const TCHAR* Habit(int32 Rival);
     };
 
     // Same contract as DressDie. Numbers past six are engraved as figures.
+    const TCHAR* RivalBody(int32 Look);
     bool DressRival(UProceduralMeshComponent* Mesh,const FString& Numbers,int32 Look,const FString& PreviousNumbers);
 }

@@ -14,6 +14,8 @@ namespace DiceTable
     enum class EDieGlaze : uint8 { Neutral, Attack, Defense };
     bool DressDie(UProceduralMeshComponent* Mesh,const FString& Numbers,int32 Kind,
                   EDieGlaze Role,const FString& PreviousNumbers);
+    // Name of the finish on the broad faces, rival dice included.
+    FString DieBody(int32 Kind);
 
     // Dice wear their own copies of the finishes, with pores, scratches, glaze
     // and polished edges. The room keeps the plain ones. Clear and animated

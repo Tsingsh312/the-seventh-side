@@ -79,7 +79,7 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
     };
     auto Origin=[&](const FFloorDie& Die,P At){
         const int32 HeroIndex=FFloorDie::OwnerOf(Die.Kind);
-        const FString Text=HeroIndex<0?FString():FString(FFloorHeroes::Name(HeroIndex))+TEXT("专属");
+        const FString Text=HeroIndex<0?FString():FString(FFloorHeroes::Name(HeroIndex));
         const bool Guard=FFloorDie::Guards(Die.Kind);
         const double Span=.5*FMath::Min(214.,B.Pen.Width(Text,16*B.L.S)/B.L.S);
         if(!Die.bCursedLocked) B.FloatingMark(Guard?I::Shield:I::Sword,At-P(HeroIndex<0?0.:Span+7.,0),21,
@@ -100,15 +100,18 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
     const bool Carve=Screen==EDesk::Carve;
     B.Mark(I::Halo,{0,48},560,Shadow.CopyWithNewOpacity(.72f*Fade));
     const FString Title=Bag?FString::Printf(TEXT("骰袋    %d 颗"),R.Bag.Num()):Carve?FString(TEXT("重刻")):R.Title;
-    const FString Note=Bag || Lounge?FString():F.Trophy()?FString(TEXT("纪念骰 · 下局第二战可选")):R.Note;
+    const FString Note=Bag || Lounge?FString():F.Trophy()?FString(TEXT("纪念骰 · 下局第二战可选")):
+        Screen==EDesk::Trial?FString(TEXT("满 30 分过关")):R.Note;
     B.FloatingLabel(Title,{0,Note.IsEmpty()?50.:38.},33,Paper.CopyWithNewOpacity(Fade),476);
     if(!Note.IsEmpty()) B.FloatingLabel(Note,{0,77},18,Gold.CopyWithNewOpacity(Fade),560);
     B.FloatingMark(I::Heart,{-490,45},24,B.Red);
     B.FloatingLabel(FString::Printf(TEXT("%d / 90"),R.HP),{-468,45},19,Paper,96,0);
     B.Coins({432,45},22,Gold);
     B.FloatingLabel(FString::FromInt(R.Gold),{454,45},20,Gold,85,0);
-    const bool BagHot=Hit({362,45},58,50,A::Bag);
-    B.FloatingMark(Bag?I::Back:I::Bag,{362,BagHot?42.:45.},BagHot?28:25,BagHot?Gold:Paper);
+    const bool BagHot=Hit({362,45},72,50,A::Bag);
+    const float BagY=BagHot?43.f:45.f;
+    B.FloatingMark(Bag?I::Back:I::Die,{Bag?362.:349.,BagY},BagHot?28:25,BagHot?Gold:Paper);
+    if(!Bag) B.FloatingLabel(FString::FromInt(R.Bag.Num()),{369,BagY},20,BagHot?Gold:Paper,40,0);
 
     if(!Bag && Room.bInside && Room.Remaining>.48f){
         if(Room.Stop==1 && Room.Goods.Num()>=4 && Fade>.01f){
@@ -220,11 +223,18 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
             if(Lit) B.Mark(I::Halo,{U,318},470,Gold.CopyWithNewOpacity(.075f));
             B.Mark(I::Halo,{U,560},620,Shadow);
             Origin(Die,{U,436});
+            if(R.FindOption(E::Trial)>=0) B.FloatingLabel(R.TrialRival(Base+J),{U,140},21,Paper.CopyWithNewOpacity(Alpha),250);
             B.FloatingLabel(Die.Name(),{U,474},Lit?30:27,NameColor(Die,Alpha),250,.5f,Lit?1.f:Over?.5f:0.f);
             Row(Die.Faces,{U,524},31,Paper.CopyWithNewOpacity(Alpha));
             B.Description(Die.Info(),{U,585},19,Paper.CopyWithNewOpacity(Alpha),296);
         }
-        if(R.FindOption(E::Trial)>=0) Confirm=TEXT("试掷");
+        if(R.FindOption(E::Trial)>=0){
+            Confirm=TEXT("试掷");
+            B.Mark(I::Halo,{0,740},900,Shadow);
+            B.FloatingLabel(TEXT("掷 5 颗：3 颗普通骰，2 颗他的骰子。不够 30 分可以留下几颗，重掷一次。"),{0,696},19,Paper,900);
+            B.FloatingLabel(TEXT("得分 = 点数之和 + 组合加分"),{0,732},18,Gold,900);
+            B.FloatingLabel(TEXT("对子 2    两对 8    三条 12    葫芦 16    顺子 20    四条 24    五条 30"),{0,762},18,Paper,900);
+        }
         else if(F.Trophy()) Confirm=TEXT("收下");
         if(F.PageCount()>1){
             for(int32 D:{-1,1}){
@@ -291,7 +301,31 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
         }
         B.FloatingMark(I::Reroll,{0,679},32,Ready>=0?Gold:Faint);
     }else if(Screen==EDesk::Trial){
-        Confirm=TEXT("重掷");
+        if(G.TrialThrow.Mask) return; // Watch the dice.
+        const int32 Prize=R.FindOption(E::Take);
+        const FHand Hand(R.TrialValues());
+        const bool Passed=Hand.Damage()>=30,Left=R.FindOption(E::Retry)>=0;
+        Confirm=Prize>=0?TEXT("收下"):TEXT("重掷");
+        // Pips first, then the combination, then the verdict.
+        const float Age=G.Time-G.TrialThrow.Scored;
+        auto Rise=[&](float From){return FMath::SmoothStep(From,From+.22f,Age);};
+        B.Mark(I::Halo,{0,650},900,Shadow);
+        B.FloatingLabel(FString::Printf(TEXT("点数 %d"),Hand.Sum),{-190,606},27,Paper.CopyWithNewOpacity(Rise(.40f)),200);
+        B.FloatingLabel(FString::Printf(TEXT("+  %s %d"),Hand.Name(),Hand.Bonus()),{0,606},27,Paper.CopyWithNewOpacity(Rise(.80f)),200);
+        B.FloatingLabel(FString::Printf(TEXT("=  %d / 30"),Hand.Damage()),{190,606},30,(Passed?Gold:Paper).CopyWithNewOpacity(Rise(1.20f)),200);
+        const float Told=Rise(1.45f);
+        if(Passed){
+            const FFloorDie Won=R.TrialDie(4);
+            B.FloatingLabel(TEXT("过关"),{0,658},36,Gold.CopyWithNewOpacity(Told),300,.5f,Told);
+            if(Prize>=0){
+                B.FloatingLabel(TEXT("获得  ")+Won.Name(),{0,706},26,NameColor(Won,Told),400);
+                B.Description(Won.Info(),{0,748},18,Paper.CopyWithNewOpacity(Told),620);
+            }else B.FloatingLabel(Won.Name()+TEXT("已到持有上限，不能再拿。"),{0,706},20,Paper.CopyWithNewOpacity(Told),600);
+        }else{
+            const int32 Short=30-Hand.Damage();
+            B.FloatingLabel(Left?FString::Printf(TEXT("还差 %d 分。点骰子留下，其余重掷一次。"),Short):
+                FString::Printf(TEXT("还差 %d 分，没过关。"),Short),{0,664},22,Paper.CopyWithNewOpacity(Told),700);
+        }
         for(int32 J=0;J<5;++J){
             const auto Show=F.Stage(J);
             const bool Held=R.TrialHeld(J);
@@ -322,12 +356,17 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
         }
     }
     const bool Can=F.CanConfirm();
-    const bool Alone=Exit<0 || (Screen==EDesk::Trial && R.FindOption(E::Retry)<0);
+    const bool Alone=Exit<0 || (Screen==EDesk::Trial && R.FindOption(E::Retry)<0 && R.FindOption(E::Take)<0);
+    const bool Undo=Screen==EDesk::Pile && Desk.Pick>=0;
     if(Screen==EDesk::Pile && R.InShopRoom() && Confirm==TEXT("丢掉"))
         Confirm+=FString::Printf(TEXT("    %d 金币"),R.RemovalPrice());
     if(Exit>=0){
-        const FString Leave=R.FindOption(E::Back)==Exit && R.PendingRemoval()<0?FString(TEXT("返回")):R.Options[Exit];
-        Say(Leave,{Alone?0.:-126.,832},214,25,A::Choose,Exit,true);
+        const FString Leave=Screen==EDesk::Trial && R.FindOption(E::Take)>=0?FString(TEXT("不要")):
+            Carve?FString(TEXT("换一颗")):
+            R.FindOption(E::Back)==Exit && R.PendingRemoval()<0?FString(TEXT("返回")):R.Options[Exit];
+        // With a die in hand this button only puts it back. The next press leaves.
+        if(Undo) Say(TEXT("取消"),{-126,832},214,25,A::DeskPick,INDEX_NONE,true);
+        else Say(Leave,{Alone?0.:-126.,832},214,25,A::Choose,Exit,true);
     }
     if(Exit<0 || !Alone) Say(Confirm,{Exit<0?0.:126.,832},224,27,A::DeskConfirm,0,Can,Can);
 }

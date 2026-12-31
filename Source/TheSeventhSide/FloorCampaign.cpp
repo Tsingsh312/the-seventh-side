@@ -24,7 +24,7 @@ namespace Campaign
     };
 }
 
-void FFloorRoute::Start(int32 Seed,int32 ChosenHero,int32 Level,int32 StartLayer,bool Legacy)
+void FFloorRoute::Start(int32 Seed,int32 ChosenHero,int32 Level,int32 StartLayer,bool Legacy,bool FewShops,bool OldCast)
 {
     *this=FFloorRoute{};
     RunSeed=Seed;
@@ -32,6 +32,8 @@ void FFloorRoute::Start(int32 Seed,int32 ChosenHero,int32 Level,int32 StartLayer
     Difficulty=FMath::Clamp(Level,0,3);
     Layer=FMath::Clamp(StartLayer,1,3);
     bLegacyMap=Legacy;
+    bFewShops=FewShops;
+    bOldCast=OldCast;
     Loot.Initialize(Seed ^ 0x536fbd19);
     GearRoll.Initialize(Seed ^ 0x285d4c16);
     Random.Initialize(Seed);
@@ -92,19 +94,18 @@ const TCHAR* FFloorRoute::Flavor() const
 
 static FRivalDie RivalAt(const FFloorRoute& Route,int32 Slot)
 {
-    const int32 Rival=Route.Enemy==4?4+Route.BossId:Route.Enemy;
-    const bool Opening=Route.Layer==1 && Route.Fights==1 && Rival==0;
-    return FRivalDie::Get(Rival,Route.Layer,Opening?-1:Route.Stage,Slot);
+    const bool Opening=Route.Layer==1 && Route.Fights==1 && Route.Enemy==0;
+    return FRivalDie::Get(Route.Rival(),Route.Layer,Opening?-1:Route.Stage,Slot,Route.Turn,Route.bOldCast);
 }
 
-int32 FFloorRoute::EnemyDice() const {return FRivalDie::CountFor(Layer);}
+int32 FFloorRoute::EnemyDice() const {return FRivalDie::CountFor(Rival(),Layer,bOldCast);}
 bool FFloorRoute::EnemyGuard(int32 Slot) const {return RivalAt(*this,Slot).bGuard;}
 int32 FFloorRoute::EnemyLook(int32 Slot) const {return RivalAt(*this,Slot).Look;}
 
 int32 FFloorRoute::VictoryGold() const
 {
     static constexpr int32 Payout[3][3]={{18,35,60},{26,48,85},{36,65,120}};
-    return Payout[Layer-1][Enemy==4?2:Enemy==3?1:0]+(Gear.Contains(FFloorGear::Ticket)?6:0);
+    return Payout[Layer-1][Enemy==4?2:IsElite(Enemy)?1:0]+(Gear.Contains(FFloorGear::Ticket)?6:0);
 }
 
 FString FFloorRoute::EnemyFaces(int32 Slot) const {return RivalAt(*this,Slot).Faces;}
@@ -121,8 +122,9 @@ int32 FFloorRoute::CopyLimit(int32 Kind)
 int32 FFloorRoute::WeightPercent(int32 Kind)
 {
     switch(Kind){
-    case 100: case 97:return 75;
-    case 101: case 113:return 65;
+    case 100:return 75;
+    case 101:return 65;
+    case 93: case 97: case 110: case 113:return 130;
     case 14: case 79: case 105:return 70;
     case 102: case 70:return 95;
     case 20: case 35:return 110;

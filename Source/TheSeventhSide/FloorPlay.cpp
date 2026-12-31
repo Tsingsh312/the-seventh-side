@@ -3,6 +3,7 @@
 #include "FloorGear.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "AfterHoursMode.h"
+#include "TableSound.h"
 #include "DiceGeometry.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
@@ -41,17 +42,21 @@ void AAfterHoursMode::RecordVictory(){
 }
 
 void AAfterHoursMode::LoadPreferences(){
-    FString Flags;
-    if(!bFloorCheck && FFileHelper::LoadFileToString(Flags,*PreferenceFile()) && Flags.Len()==3){
-        bQuiet=Flags[0]=='0';
-        bTrails=Flags[1]!='0';
-        bExamples=Flags[2]!='0';
+    FString Line;
+    Sound::FPreferences P;
+    if(!bFloorCheck && FFileHelper::LoadFileToString(Line,*PreferenceFile()) && P.Read(Line)){
+        bQuiet=!P.bSound;
+        bTrails=P.bTrails;
+        bExamples=P.bExamples;
+        bShake=P.bShake;
+        Volume=P.Volume;
+        Ambience=P.Ambience;
     }
 }
 void AAfterHoursMode::SavePreferences() const {
     if(!bFloorCheck){
-        const FString Flags=FString::Printf(TEXT("%d%d%d"),int(!bQuiet),int(bTrails),int(bExamples));
-        if(!FFileHelper::SaveStringToFile(Flags,*PreferenceFile()))
+        const Sound::FPreferences P{!bQuiet,bTrails,bExamples,bShake,Volume,Ambience};
+        if(!FFileHelper::SaveStringToFile(P.Print(),*PreferenceFile()))
             UE_LOG(LogTemp,Warning,TEXT("Cannot save pool preferences"));
     }
 }
@@ -113,7 +118,7 @@ void AAfterHoursMode::EnterFight()
     const bool Used=Floor.Hand.bTimeUsed;
     Floor.Hand=FFloorHand{};
     Floor.Hand.bTimeUsed=Used;
-    Floor.EnemyShield=Floor.CarryNext=Floor.PriorSum=0;
+    Floor.EnemyShield=Floor.CarryNext=0;
     Floor.NewRound();
     PrepareRack();
     NextStep=Time+.72f;
@@ -184,6 +189,7 @@ void AAfterHoursMode::FloorLand()
     if(Duel.Rolls==2)
         for(int32 I=0;I<Values.Num();I++) if(!Keeps.Contains(I)) Mask|=1<<I;
     Floor.bPrimed=false;
+    ClimbStep=0;
     Floor.Hand.Land(Values,Mask);
     Floor.QueueDraws(Mask?Mask:Floor.Hand.All());
     if(!StepDraw()) FinishLanding();
@@ -240,22 +246,10 @@ void AAfterHoursMode::FinishLanding()
             for(int32 I=0;I<Values.Num();++I) if((Floor.Hand.Kept&(1<<I)) || Floor.Cable==I) Keeps.Add(I);
         }
     }
+    SoundRow();
     ShowLesson(Duel.Rolls==1?FFloorLesson::ECue::Keep:FFloorLesson::ECue::Resolve);
-    UE_LOG(LogTemp,Display,TEXT("FLOOR: roll %d incoming %d mods %d bench %d"),
-        Duel.Rolls,Floor.Incoming,Floor.Chain.Steps.Num(),Floor.Hand.Bench.Num());
-}
-
-void AAfterHoursMode::FloorSwap(int32 Slot)
-{
-    if(Duel.Step!=EStep::Player || Duel.Rolls!=1 || bHold || bRolling || !Sum ||
-       !Floor.CanReroll() || Floor.Cable==Slot || !Floor.Hand.Slots.IsValidIndex(Slot) ||
-       Floor.Route.Bag[Floor.Hand.Slots[Slot]].bCursedLocked || !Floor.Hand.Substitute(Slot,Floor.Reserve)) return;
-    ++Floor.Swaps;
-    Floor.Reserve=INDEX_NONE;
-    Keeps.Reset();
-    for(int32 I=0;I<Values.Num();I++) if(I!=Slot) Keeps.Add(I);
-    UE_LOG(LogTemp,Display,TEXT("FLOOR: sub slot %d id %d"),Slot,Floor.Hand.Slots[Slot]);
-    Gather(Pointer,true);
+    UE_LOG(LogTemp,Display,TEXT("FLOOR: roll %d incoming %d mods %d"),
+        Duel.Rolls,Floor.Incoming,Floor.Chain.Steps.Num());
 }
 
 void AAfterHoursMode::SyncRetained()
@@ -265,17 +259,19 @@ void AAfterHoursMode::SyncRetained()
     if(Sum) Floor.Refresh();
 }
 
-void AAfterHoursMode::FloorCast(bool Split)
+void AAfterHoursMode::FloorCast()
 {
-    if(!Sum || bHold || bRolling || Floor.Reserve!=INDEX_NONE || Duel.Step!=EStep::Player ||
-        bDrawing || !Duel.Rolls || Floor.Result.Values.IsEmpty() || (Split && !Floor.CanSplit())) return;
+    if(!Sum || bHold || bRolling || Duel.Step!=EStep::Player ||
+        bDrawing || !Duel.Rolls || Floor.Result.Values.IsEmpty()) return;
     Floor.BeforeRoll=Values;
-    Floor.PrepareCast(Split);
+    Floor.PrepareCast();
     if(!Duel.LockPlayer(Floor.Result.Values)) return;
     Floor.bLesson=false;
     Floor.Hand.Commit(Floor.Chain);
     Keeps.Reset();
     Hover=INDEX_NONE;
+    ClimbStep=0;
+    bSwung=false;
     Floor.CueStart=Time;
     NextStep=Time+Floor.CueTime(Floor.Queue.Num())+FCombatTiming::Strike;
     TickCues();
@@ -291,7 +287,7 @@ void AAfterHoursMode::TickCues()
         const auto* Cue=Floor.Cue();
         if(Cue){
             UE_LOG(LogTemp,Display,TEXT("PROC: slot=%d id=%d gear=%d targets=%d %s"),Cue->Slot,Cue->Kind,Cue->Gear,Cue->Targets,*Cue->Line);
-            Chime(330.f+45*Cue->Slot,.066f);
+            SoundCue(*Cue);
         }
         if(!Cast) continue;
         for(int32 I=0;I<Values.Num();I++){
@@ -322,6 +318,7 @@ void AAfterHoursMode::FloorTick(float Dt)
             SetRack(false);
             Values.Init(0,TableCount());
             PrepareRack();
+            RankHeard=0;
             bCollectNpc=false;
             ShowLesson(FFloorLesson::ECue::Throw);
         }
@@ -339,7 +336,12 @@ void AAfterHoursMode::FloorTick(float Dt)
     if(Duel.Step==EStep::Reveal || (bHold && Floor.bPrimed)){
         TickCues();
         if(Floor.Cue()) return;
+        if(!bSwung && Duel.Step==EStep::Reveal){
+            bSwung=true;
+            if(Floor.Result.Attack+Floor.Result.Pierce>0) PlayClip(Sound::Swing,.13f);
+        }
     }
+    if(Duel.Step==EStep::Score) SoundAnswer(Floor.ScoreSpan()-(NextStep-Time));
     if(bHold){
         if(bRelease) MoveHand(Dt,Pointer,true);
         return;
@@ -369,19 +371,20 @@ void AAfterHoursMode::FloorTick(float Dt)
         break;
     case EStep::Reveal:
         Floor.ApplyStrike();
+        if(Floor.Copied>=0) UE_LOG(LogTemp,Display,TEXT("COPY: kind=%d bag=%d"),Floor.Copied,R.Bag.Num());
         FaceShow=FFaceShow{};
         UE_LOG(LogTemp,Display,TEXT("SHIELD: round=%d foe=%d next=%d carry=%d pierce=%d"),Duel.Round,Floor.EnemyShield,Floor.Strike.ShieldGrant,Floor.CarryNext,Floor.Result.Pierce);
         UE_LOG(LogTemp,Display,TEXT("FLOOR: round %d hit %d block %d incoming %d lost %d hp %d foe %d"),
             Duel.Round,Floor.Result.Attack,Floor.Result.Block,Floor.Incoming,Floor.Taken,R.HP,R.EnemyHP);
-        Chime(!R.EnemyHP?523.25f:!Floor.Taken?659.25f:196.f,.18f);
+        SoundBlow();
         Duel.Step=EStep::Score;
         NextStep=Time+Floor.ScoreSpan();
         break;
     case EStep::Score:
         if(Follow){
             const int32 Source=Floor.Gate;
-            if(Source<0) Floor.bSecond=true;
-            Floor.bForceRoll=true;
+            if(Source<0) Floor.BeginSecond();
+            else Floor.bForceRoll=true;
             Floor.Gate=INDEX_NONE;
             Floor.Queue.Reset();
             Floor.CueIndex=INDEX_NONE;
@@ -391,7 +394,8 @@ void AAfterHoursMode::FloorTick(float Dt)
                 Paint(I,Die.Faces);
             }
             Duel.Step=EStep::Player;
-            Duel.Rolls=1;
+            RankHeard=0;
+            Duel.Rolls=Source<0?0:1;
             Gather(Pointer,true);
             break;
         }
@@ -401,6 +405,8 @@ void AAfterHoursMode::FloorTick(float Dt)
             bHide=false;
             if(R.HP && R.Enemy==4) RecordVictory();
             R.FinishCombat();
+            // Copies have left the bag. The last hand may still point at them.
+            for(int32& Id:Floor.Hand.Slots) if(!R.Bag.IsValidIndex(Id)) Id=0;
             Floor.Page=0;
             Floor.Hits.Reset();
             if(R.bEnded) Chime(R.bWon?659.26f:146.83f);
@@ -510,14 +516,20 @@ void AAfterHoursMode::FloorAction(EFloorAction Action,int32 Arg)
             Chime(659.26f,.11f);
         }
         return;
-    case A::Choose:
-        if(R.bEnded || R.bCombat || !R.Options.IsValidIndex(Arg)) return;
+    case A::Choose:{
+        if(R.bEnded || R.bCombat || TrialThrow.Mask || !R.Options.IsValidIndex(Arg)) return;
         UE_LOG(LogTemp,Display,TEXT("FLOOR: menu %s -> %s"),*R.Title,*R.Options[Arg]);
         if(R.Destinations.IsValidIndex(Arg)){
             const int32 Id=R.Destinations[Arg];
             UE_LOG(LogTemp,Display,TEXT("CHART: from=%d to=%d rank=%d choice=%d/%d"),R.Current,Id,R.Map[Id].Rank,Arg+1,R.Destinations.Num());
         }
+        const bool First=R.FindOption(FFloorRoute::EAction::Trial)>=0;
+        const bool Again=R.FindOption(FFloorRoute::EAction::Retry)==Arg;
+        const auto Before=R.TrialValues();
+        int32 Thrown=0;
+        for(int32 I=0;I<FTrialThrow::Count;++I) if(First || !R.TrialHeld(I)) Thrown|=1<<I;
         R.Choose(Arg);
+        if(R.Desk()==EDesk::Trial && (First || Again)) BeginTrial(Thrown,First?R.TrialValues():Before,Again);
         Floor.RoomHover.Reset();
         Floor.View=FDieDisplay{};
         Floor.Desk=FDeskPick{};
@@ -525,34 +537,20 @@ void AAfterHoursMode::FloorAction(EFloorAction Action,int32 Arg)
         Chime(392.f,.08f);
         if(R.bCombat) EnterFight();
         return;
+    }
     default:break;
     }
     if(!R.bCombat || Duel.Step!=EStep::Player) return;
-    if(Action==A::Toss && Floor.Reserve==INDEX_NONE){
+    if(Action==A::Toss){
         Gather(Pointer,true);
         return;
     }
-    if(!Sum) return;
-    if(Action==A::ReleaseCable && Floor.Cable>=0 && Floor.CanReroll()){
-        if(Floor.Rerolls++>=Floor.FreeRolls()) --Floor.Energy;
-        Keeps.Remove(Floor.Cable);
-        Floor.Cable=INDEX_NONE;
-        Floor.Counter+=FFloorPlay::CableHit;
-        SyncRetained();
-        Chime(523.f,.1f);
-    }else if(Action==A::Cast || Action==A::Debt){
-        FloorCast(Action==A::Debt);
-    }else if(Action==A::Reserve && Floor.CanSubstitute() && Duel.Rolls==1 && Floor.Hand.Bench.IsValidIndex(Arg)){
-        Floor.Reserve=Floor.Reserve==Arg ? INDEX_NONE : Arg;
-        if(Floor.Reserve!=INDEX_NONE && Keeps.Num()==Values.Num()-1){
-            for(int32 I=0;I<Values.Num();I++) if(!Keeps.Contains(I)){FloorSwap(I);break;}
-        }
-    }
+    if(Sum && Action==A::Cast) FloorCast();
 }
 
 void AAfterHoursMode::FloorInput(APlayerController* PC,bool HasMouse,float Dt)
 {
-    if(Floor.Act.On()) return;
+    if(Floor.Act.On() || TrialThrow.Mask) return;
     using A=EFloorAction;
     auto Down=[PC](FKey Key){return PC->WasInputKeyJustPressed(Key);};
     int32 W,H;
@@ -644,7 +642,7 @@ void AAfterHoursMode::FloorInput(APlayerController* PC,bool HasMouse,float Dt)
         if(bCollectNpc) return;
     }
     if(!HasMouse || !R.bCombat || Duel.Step!=EStep::Player || bRolling || bHold || bDragPending ||
-       bHelp || Floor.bBag || Floor.View.Slot>=0 || Floor.Reserve>=0 || PC->IsInputKeyDown(EKeys::R))
+       bHelp || Floor.bBag || Floor.View.Slot>=0 || PC->IsInputKeyDown(EKeys::R))
         Pressed.Cancel();
     if(bRolling || bDrawing || (bHold && bRelease)) return;
     if(bHold){
@@ -701,24 +699,13 @@ void AAfterHoursMode::FloorInput(APlayerController* PC,bool HasMouse,float Dt)
         return;
     }
     if(Right){
-        if(Floor.Reserve!=INDEX_NONE) Floor.Reserve=INDEX_NONE;
-        else{
-            Keeps.Reset();
-            if(Floor.Cable>=0 && Sum) Keeps.Add(Floor.Cable);
-            SyncRetained();
-        }
+        Keeps.Reset();
+        if(Floor.Cable>=0 && Sum) Keeps.Add(Floor.Cable);
+        SyncRetained();
         return;
     }
-    if(Down(EKeys::Q) || Down(EKeys::E)){FloorAction(A::Reserve,Down(EKeys::Q)?0:1);return;}
-    if(Down(EKeys::X)){FloorAction(A::Debt);return;}
-    if(Down(EKeys::C)){FloorAction(A::ReleaseCable);return;}
     int32 Slot=INDEX_NONE;
     for(int32 I=0;I<Values.Num();I++) if(Down(Keys[I]) && Sum) Slot=SlotFromLeft(PC,I);
-    if(Floor.Reserve!=INDEX_NONE){
-        if(Slot<0 && Left) Slot=Hover;
-        if(Slot!=INDEX_NONE) FloorSwap(Slot);
-        return;
-    }
     if(Slot!=INDEX_NONE){
         Pressed.Cancel();
         if(Duel.Rolls==1) Toggle(Slot);

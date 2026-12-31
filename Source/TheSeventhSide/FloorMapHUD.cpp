@@ -182,8 +182,9 @@ void AAfterHoursHUD::DrawRoomMap(AAfterHoursMode& G)
     }
     {
         const P At(W-170,110);
-        const bool Hot=Button(At,58,48,Action::Bag);
-        B.FloatingMark(Icon::Bag,At-P(0,Hot?2:0),Hot?28:25,Hot?B.Gold:B.Paper);
+        const bool Hot=Button(At,72,48,Action::Bag);
+        B.FloatingMark(Icon::Die,At-P(13,Hot?2:0),Hot?28:25,Hot?B.Gold:B.Paper);
+        B.FloatingLabel(FString::FromInt(G.Floor.Route.Bag.Num()),At+P(7,Hot?-2:0),21,Hot?B.Gold:B.Paper,40,0);
     }
     const Room Legend[]={Room::Fight,Room::Elite,Room::Unknown,Room::Rest,Room::Recycle,Room::Cache,Room::Shop};
     const double Space=FMath::Min(153.,(2*W-70.-(Bandage>=0?208.:0.))/7.);

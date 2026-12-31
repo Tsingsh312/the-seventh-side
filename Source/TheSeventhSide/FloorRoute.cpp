@@ -2,13 +2,20 @@
 #include "DiceDuel.h"
 #include "FloorGear.h"
 #include "FloorHeroes.h"
+#include "RivalDice.h"
 
 namespace DiceTable
 {
     namespace FloorRooms
     {
-        constexpr int32 Signature[]={10,3,34};
-        const TCHAR* const Names[]={TEXT("值夜人"),TEXT("潜星者"),TEXT("司历官"),TEXT("暮光双子")};
+        // By opponent class. The boss is named by the layer instead.
+        const TCHAR* const Names[]={TEXT("值夜人"),TEXT("潜星者"),TEXT("司历官"),TEXT("暮光双子"),TEXT(""),
+            TEXT("扫灰人"),TEXT("补网人"),TEXT("当铺伙计"),TEXT("验票员"),TEXT("校对员"),TEXT("糊墙匠"),
+            TEXT("拴船人"),TEXT("押运队"),TEXT("剪影师")};
+        static_assert(UE_ARRAY_COUNT(Names)==FFloorRoute::Cast);
+        // Common dice. An elite leaves its odd one first in the reward.
+        constexpr int32 Tokens[]={10,3,34,17,0, 28,5,12,37,42,40, 6,11,36};
+        static_assert(UE_ARRAY_COUNT(Tokens)==FFloorRoute::Cast);
 
         bool Untouched(const FFloorDie& Die)
         {
@@ -36,7 +43,7 @@ namespace DiceTable
 
         // A single deal samples without replacement. The run keeps only the
         // RNG state and actual choices, so a hover or reload never redraws it.
-        enum class EPool { Common, Personal, Elite };
+        enum class EPool { Common, Personal, Elite, Boss };
         struct FDeal
         {
             const FFloorRoute& Route;
@@ -74,8 +81,10 @@ namespace DiceTable
                 // Rarity and the per-die weight decide the odds. What the player
                 // already carries never does.
                 for(int32 K=1;K<FFloorDie::Count;++K){
-                    if(!Eligible(K) || (NewOnly && Owned[K]) || (FFloorDie::OwnerOf(K)==Route.Hero)!=Personal) continue;
+                    if(!Eligible(K) || (NewOnly && Owned[K])) continue;
                     const int32 Tier=FFloorDie::TierOf(K);
+                    // A boss gives up a legend, shared or the hero's own.
+                    if(Pool==EPool::Boss?Tier<3:(FFloorDie::OwnerOf(K)==Route.Hero)!=Personal) continue;
                     if(Pool==EPool::Elite && Tier<2) continue;
                     Total+=Weight[Progress()][Tier]*FFloorRoute::WeightPercent(K);
                     End[Count]=Total;
@@ -172,8 +181,9 @@ namespace DiceTable
         if(Has(EAction::Exchange)) return EDesk::Swap;
         for(auto Action:{EAction::Remove,EAction::ConfirmRemove,EAction::PickDie,EAction::TradeWith,EAction::Copy})
             if(Has(Action)) return EDesk::Pile;
-        if(ShownCount()) return EDesk::Offer;
-        return Has(EAction::FinishTrial) && TrialDice.Num()==5?EDesk::Trial:EDesk::None;
+        // A passed trial claims its die on the same screen as the dice that won it.
+        if(Has(EAction::FinishTrial) && TrialDice.Num()==5) return EDesk::Trial;
+        return ShownCount()?EDesk::Offer:EDesk::None;
     }
 
     FFloorDie FFloorRoute::ShownDie(int32 OptionIndex) const
@@ -181,7 +191,7 @@ namespace DiceTable
         if(!Choices.IsValidIndex(OptionIndex)) return FFloorDie();
         const FChoice& C=Choices[OptionIndex];
         if(C.Action==EAction::BuyDie && ShopDice.IsValidIndex(C.A)) return FFloorDie(ShopDice[C.A]);
-        if(C.Action==EAction::Trial) return FFloorDie(FloorRooms::Signature[C.A]);
+        if(C.Action==EAction::Trial) return FFloorDie(Signature(C.A));
         return OfferDie(OptionIndex);
     }
 
@@ -327,6 +337,7 @@ namespace DiceTable
     void FFloorRoute::Leave(const FString& Result)
     {
         const ERoom Room=Map[Current].Type;
+        if(Room==ERoom::Boss){NextLayer();return;}
         if(Room!=ERoom::Fight && Room!=ERoom::Elite && Room!=ERoom::Recycle && Room!=ERoom::Shop)
             DropGear(true,Room==ERoom::Cache);
         ShowMap(Result);
@@ -341,6 +352,8 @@ namespace DiceTable
     }
 
     FString FFloorRoute::EnemyName() const { return Enemy==4?BossName():FloorRooms::Names[Enemy]; }
+    const TCHAR* FFloorRoute::RivalName(int32 Id) {return FloorRooms::Names[Id];}
+    int32 FFloorRoute::Signature(int32 Id) {return FloorRooms::Tokens[Id];}
 
     FString FFloorRoute::EnemyHint() const
     {
@@ -364,16 +377,18 @@ namespace DiceTable
     {
         if(Route.Layer==1 && Route.Fights==1) return 24;
         // Ordinary zones, elite and boss. Shields replace part of the old HP.
-        static constexpr int32 Life[3][5]={{34,38,42,54,78},{54,62,70,92,138},{56,62,68,80,105}};
-        return Life[Route.Layer-1][Route.Enemy==4?4:Route.Enemy==3?3:Route.Stage];
+        static constexpr int32 Life[3][5]={{34,38,42,54,78},{60,68,76,98,138},{54,58,62,76,105}};
+        const int32 Own=Route.bOldCast?0:FRivalDie::LifeOf(Route.Rival());
+        return Own?Own:Life[Route.Layer-1][Route.Enemy==4?4:FFloorRoute::IsElite(Route.Enemy)?3:Route.Stage];
     }
 
     void FFloorRoute::BeginFight(int32 Opponent)
     {
         Enemy=Opponent;
+        Turn=0;
         ++Fights;
         MaxEnemyHP=RivalHealth(*this);
-        Cap=(Fights==1?10:Enemy==4?14+2*Layer:Enemy==3?15+Layer:11+Stage+Layer)+Heat();
+        Cap=(Fights==1?10:Enemy==4?14+2*Layer:IsElite(Enemy)?15+Layer:11+Stage+Layer)+Heat();
         EnemyHP=MaxEnemyHP;
         if(Difficulty>=3) ++Cap;
         bCombat=true;
@@ -384,6 +399,7 @@ namespace DiceTable
     {
         if(!bCombat || (HP>0 && EnemyHP>0)) return;
         bCombat=false;
+        Bag.RemoveAll([](const FFloorDie& Die){return Die.bCopy;});
         if(HP<=0){
             HP=0;
             bEnded=true;
@@ -392,23 +408,30 @@ namespace DiceTable
         }
         ++Wins;
         Gold+=VictoryGold();
+        const int32 Hurt=HP;
         if(Gear.Contains(FFloorGear::Tincture)) HP=FMath::Min(90,HP+3);
         if(Enemy==4){
             if(Layer==3){
                 bWon=bEnded=true;
                 Menu(TEXT("三层通关"),FString::Printf(TEXT("%d 站    %d 胜    生命 %d"),TotalNodes(),Wins,HP));
             }else{
-                Menu(TEXT("击败")+EnemyName(),FString::Printf(TEXT("金币 +%d    选择一项，进入下一层。"),VictoryGold()));
-                Add(FString::Printf(TEXT("休整    生命 +%d"),FMath::Min(18,90-HP)),EAction::Advance);
-                TArray<int32,TInlineAllocator<3>> Gifts;
-                for(int32 I=0;I<12 && Gifts.Num()<3;++I) Gifts.AddUnique(DrawGear());
-                for(int32 Id:Gifts) if(!Gear.Contains(Id)) Add(FFloorGear::Name(Id),EAction::Advance,1,Id);
+                // Rest, one piece of equipment and a legend. Only the die is a choice.
+                HP=FMath::Min(90,HP+18);
+                DropGear(false,true);
+                Reward(HP-Hurt);
             }
             return;
         }
-        if(Enemy<3) Defeated|=1<<Enemy;
-        DropGear(false,Wins==1 || Enemy==3);
+        if(IsOrdinary(Enemy)) Defeated|=1<<Enemy;
+        DropGear(false,Wins==1 || IsElite(Enemy));
         Reward();
+    }
+
+    void FFloorRoute::NextLayer()
+    {
+        ++Layer;
+        bLegacyMap=bFewShops=bOldCast=false;
+        BeginLayer();
     }
 
     void FFloorRoute::Offer(int32 Kind)
@@ -479,7 +502,7 @@ namespace DiceTable
             break;
         case ERoom::Lost:
             Menu(TEXT("遗失物招领"),TEXT("击败过的对手的骰子"));
-            for(int32 I=0;I<3;++I) if(Defeated&(1<<I)) Offer(FloorRooms::Signature[I]);
+            for(int32 I=0;I<Cast;++I) if(Defeated&(1<<I)) Offer(Signature(I));
             break;
         case ERoom::Workshop:
             Workshop(EWork::Workshop);
@@ -505,9 +528,9 @@ namespace DiceTable
             if(HP>5 && bCanTune) Add(TEXT("跃过断桥    50%"),EAction::Dive);
             break;
         case ERoom::Lane:
-            Menu(RoomLabel(Current),TEXT("试掷满 30 分，获得对手的骰子"));
+            Menu(RoomLabel(Current),TEXT("选一位对手，掷满 30 分就拿走他的骰子"));
             for(int32 I=0;I<3;++I) if(!(Defeated&(1<<I)))
-                Add(FString::Printf(TEXT("试掷    %s    %s"),FloorRooms::Names[I],*FFloorDie(FloorRooms::Signature[I]).Label()),EAction::Trial,I);
+                Add(FString::Printf(TEXT("试掷    %s    %s"),FloorRooms::Names[I],*FFloorDie(Signature(I)).Label()),EAction::Trial,I);
             break;
         case ERoom::Clock:
             Menu(TEXT("停摆的钟"),CanAcquire(14)?TEXT("取走石之门，本局限 1 颗。"):TEXT("石之门已领，改取跳水骰。"));
@@ -592,7 +615,7 @@ namespace DiceTable
 
     void FFloorRoute::StartTrial(int32 Kind)
     {
-        TrialKind=FloorRooms::Signature[Kind];
+        TrialKind=Signature(Kind);
         HoldMask=0;
         TrialDice.Reset();
         for(int32 I=0;I<5;++I){
@@ -600,6 +623,19 @@ namespace DiceTable
             TrialDice.Add(FFloorDie(K).Faces[Loot.RandRange(0,5)]-TEXT('0'));
         }
         ShowTrial(false);
+    }
+
+    FString FFloorRoute::TrialRival(int32 OptionIndex) const
+    {
+        return Choices.IsValidIndex(OptionIndex) && Choices[OptionIndex].Action==EAction::Trial?
+            FString(FloorRooms::Names[Choices[OptionIndex].A]):FString();
+    }
+
+    void FFloorRoute::LandTrial(const TArray<int32>& Values,bool bFinal)
+    {
+        if(Values.Num()!=5 || FindOption(EAction::FinishTrial)<0) return;
+        TrialDice=Values;
+        ShowTrial(bFinal);
     }
 
     void FFloorRoute::ShowTrial(bool bFinal)
@@ -616,14 +652,30 @@ namespace DiceTable
         Add(TEXT("结束试掷"),EAction::FinishTrial);
     }
 
-    void FFloorRoute::Reward()
+    void FFloorRoute::Reward(int32 Healed)
     {
         using namespace FloorRooms;
-        if(Enemy==3){
-            Menu(TEXT("双子的赠礼"),TEXT(""));
-            Offer(17);
+        // A bag already full of an opponent's own die gets another one instead.
+        auto Keepsake=[&](){
+            const int32 Own=Signature(Enemy);
+            if(CanAcquire(Own)) return Own;
+            FDeal Spare(*this,Loot);
+            return Spare.Draw(EPool::Common);
+        };
+        if(Enemy==4){
+            Menu(EnemyName()+TEXT(" · 战利品"),TEXT(""));
             FDeal Deal(*this,Loot);
-            Deal.Dealt[17]=true;
+            int32 Legend=Deal.Draw(EPool::Boss);
+            if(Legend==INDEX_NONE) Legend=Deal.Draw(EPool::Elite);
+            Offer(Deal.Draw(EPool::Common));
+            Offer(Deal.Draw(EPool::Personal));
+            Offer(Legend);
+        }else if(IsElite(Enemy)){
+            const int32 Odd=Keepsake();
+            Menu(Enemy==3?FString(TEXT("双子的赠礼")):EnemyName()+TEXT(" · 战利品"),TEXT(""));
+            Offer(Odd);
+            FDeal Deal(*this,Loot);
+            Deal.Dealt[Odd]=true;
             Offer(Deal.Draw(EPool::Common));
             Offer(Deal.Draw(EPool::Elite));
         }else if(Wins==1){
@@ -634,12 +686,12 @@ namespace DiceTable
             if(Wins==2){
                 // Present both play styles, one familiar and one new.
                 const int32 Style=Loot.RandRange(0,1);
-                Offer(Signature[Enemy]);
+                Offer(Signature(Enemy));
                 Offer(21+2*Hero+Style);
                 Offer(46+18*Hero+(1-Style)+2*Loot.RandRange(0,1));
             }else{
                 FDeal Deal(*this,Loot);
-                const int32 First=Loot.RandRange(0,1)?Signature[Enemy]:Deal.Draw(EPool::Common);
+                const int32 First=Loot.RandRange(0,1)?Keepsake():Deal.Draw(EPool::Common);
                 Deal.Dealt[First]=true;
                 Offer(First);
                 Offer(Deal.Draw(EPool::Common));
@@ -652,7 +704,9 @@ namespace DiceTable
                 if(Mementos&2) Offer(20);
             }
         }
-        Note=FString::Printf(TEXT("金币 +%d"),VictoryGold())+(Gear.Contains(FFloorGear::Tincture)?TEXT("    生命 +3"):TEXT(""))+(Note.IsEmpty()?FString():TEXT("    ")+Note);
+        if(Enemy==4) Note=TEXT("选完进入下一层");
+        else Healed=Gear.Contains(FFloorGear::Tincture)?3:0;
+        Note=FString::Printf(TEXT("金币 +%d"),VictoryGold())+(Healed?FString::Printf(TEXT("    生命 +%d"),Healed):FString())+(Note.IsEmpty()?FString():TEXT("    ")+Note);
         Add(TEXT("跳过"),EAction::Skip);
     }
 
@@ -667,13 +721,11 @@ namespace DiceTable
         const int32 Price=OptionPrice(Index);
         if(Price>Gold) return;
         switch(C.Action){
-        case EAction::Advance:
+        case EAction::Advance: // Only in runs saved before bosses paid out everything at once.
             if(Layer>=3 || Enemy!=4 || EnemyHP || Fights!=Wins) return;
             if(C.A==1 && C.B>=0 && C.B<FFloorGear::Count) Gear.AddUnique(C.B);
             else HP=FMath::Min(90,HP+18);
-            ++Layer;
-            bLegacyMap=false;
-            BeginLayer();
+            NextLayer();
             break;
         case EAction::BuyDie:
             if(!InShop() || !ShopDice.IsValidIndex(C.A) || (ShopSold&(1<<C.A)) ||

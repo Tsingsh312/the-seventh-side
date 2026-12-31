@@ -253,12 +253,23 @@ void AAfterHoursMode::UpdateDisplay(APlayerController* PC,float Dt)
             if(Magnet) MagnetFace(I,Floor.Desk.Physical[I],true);
         }
         if(Screen==EDesk::Trial) for(int32 I=0;I<Count;I++){
-            int32 Side=0;
-            Floor.Stage(I).Die.Faces.FindChar(TCHAR('0'+Floor.Route.TrialValues()[I]),Side);
+            const FString Print=Floor.Stage(I).Die.Faces;
+            const TCHAR Value=TCHAR('0'+Floor.Route.TrialValues()[I]);
+            int32 Side=TrialThrow.Side[I];
+            if(!Print.IsValidIndex(Side) || Print[Side]!=Value) Print.FindChar(Value,Side);
+            const bool Lifted=(TrialThrow.Fresh&(1<<I)) && Heap.IsValidIndex(I);
+            if(Lifted){
+                V.Arrival[I]=Heap[I]->GetComponentTransform();
+                V.Rotation[I]=V.Arrival[I].GetRotation();
+                V.bArriving[I]=true;
+            }
             TurnDisplay(I,Side);
-            V.Rotation[I]=V.Goal[I];
-            V.bTurning[I]=false;
+            if(!Lifted){
+                V.Rotation[I]=V.Goal[I];
+                V.bTurning[I]=false;
+            }
         }
+        if(Screen==EDesk::Trial && !TrialThrow.Mask) TrialThrow.Fresh=0;
     }
     if(!Browse){
         V.Hover=V.Drag>=0?V.Drag:DisplayUnderPointer();
@@ -282,6 +293,10 @@ void AAfterHoursMode::UpdateDisplay(APlayerController* PC,float Dt)
             DisplayDice.Add(Mesh);
         }
         auto* Mesh=DisplayDice[I].Get();
+        if(Screen==EDesk::Trial && (TrialThrow.Mask&(1<<I))){
+            Mesh->SetHiddenInGame(true); // Still rolling on the felt.
+            continue;
+        }
         if(I<2){
             Returning[I].BagIndex=INDEX_NONE;
             HeldDisplay[I]=Magnet?(I?Floor.Route.Partner():Floor.Route.Subject()):
@@ -362,8 +377,8 @@ void AAfterHoursMode::UpdateDisplay(APlayerController* PC,float Dt)
             const float RiseIn=FMath::SmoothStep(0.f,.17f,Time-V.Built[I]);
             Position-=Cam->GetActorUpVector()*((1.-RiseIn)*.7);
             Scale*=.75+.25*RiseIn;
-        }else if(I<2 && V.bArriving[I] && (!Floor.Act.On() || Time>V.Opened)){
-            const double T=FMath::SmoothStep(0.f,Magnet?.38f:.24f,Time-V.Opened);
+        }else if(I<5 && V.bArriving[I] && (!Floor.Act.On() || Time>V.Opened)){
+            const double T=FMath::SmoothStep(0.f,Magnet || Screen==EDesk::Trial?.38f:.24f,Time-V.Opened);
             Position=FMath::Lerp(V.Arrival[I].GetLocation(),Position,T)+Cam->GetActorUpVector()*(T*(1.-T)*4.);
             Scale=FMath::Lerp(V.Arrival[I].GetScale3D().X,Scale,T);
             V.bArriving[I]=T<1.;
@@ -436,6 +451,7 @@ void AAfterHoursMode::DisplayInput(APlayerController* PC,bool HasMouse)
     }
     if(Down(EKeys::F1)){FloorAction(A::Help);return;}
     if(Right){
+        if(Screen==EDesk::Pile && Floor.Desk.Pick>=0){FloorAction(A::DeskPick,INDEX_NONE);return;}
         const int32 Back=Floor.Route.FindOption(FFloorRoute::EAction::Back);
         if(Back>=0 && Screen!=EDesk::Offer) FloorAction(A::Choose,Back);
         return;

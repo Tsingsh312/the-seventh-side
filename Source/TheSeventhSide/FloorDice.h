@@ -8,10 +8,10 @@ namespace DiceTable
     struct FFloorDie
     {
         // IDs are permanent save keys. The atlas sorts them independently.
-        static constexpr int32 Count=129;
-        static constexpr int32 ActiveCount=108;
+        static constexpr int32 Count=130;
+        static constexpr int32 ActiveCount=109;
         // Two plain dice per hero open every run and never appear as loot.
-        static constexpr int32 FirstStarter=114, FirstDrawer=120;
+        static constexpr int32 FirstStarter=114, FirstDrawer=120, Carbon=129;
         // A pip is stored as '0' plus its value, so it stays printable up to here.
         static constexpr int32 MaxFace=60;
         static bool Starter(int32 Kind){return Kind>=FirstStarter && Kind<FirstDrawer;}
@@ -25,6 +25,7 @@ namespace DiceTable
         int32 Kind;
         FString Faces;
         bool bCursedLocked=false, bArtisanModified=false;
+        bool bCopy=false; // Made during a fight and gone when it ends.
         int32 Liquid=0;
         FString Name() const;
         FString Info() const;
@@ -69,7 +70,7 @@ namespace DiceTable
     {
         // Every deal is Full dice. Draw effects may reach Table.
         static constexpr int32 Full=6, Table=10;
-        TArray<int32> Slots, Bench;
+        TArray<int32> Slots;
         // Rounds dealt before dice had roles used slots 3 and 4 for defense.
         bool bRoles=false;
         // Pips written down by dice that went back into the bag this round.
@@ -89,14 +90,14 @@ namespace DiceTable
         }
         int32 GuardsOf(const TArray<FFloorDie>& Bag,TConstArrayView<int32> Ids) const;
         // One more die joins the landed hand, or takes the place of a returned one.
-        int32 SentAway() const {return SentOff;}
         TConstArrayView<int32> Landed() const {return Current;}
-        int32 PriorCount() const {return PrevSlots.IsEmpty()?5:PrevSlots.Num();}
+        // On the table now, not last round. Nobody is new in the first round.
+        bool Fresh(int32 Slot) const {return !PrevSlots.IsEmpty() && !PrevSlots.Contains(Slots[Slot]);}
         int32 Extend(int32 Id);
         void Return(const TArray<FFloorDie>& Bag,int32 Slot,int32 Id);
         void LandDrawn(int32 Slot,int32 Value);
         void AllowReroll();
-        bool Substitute(int32 Slot, int32 BenchIndex);
+        void Renew();
         int32 RolledValue(const TArray<FFloorDie>& Bag, int32 Slot, int32 Raw) const;
         void Land(const TArray<int32>& Values, int32 RerollMask);
         TArray<FFloorMod> Mods(const TArray<FFloorDie>& Bag) const;
@@ -122,7 +123,7 @@ namespace DiceTable
         void SignatureScore(const TArray<FFloorDie>& Bag,int32 Hero,FFloorResult& Out,TFunctionRef<void(int32)> Note) const;
         void ScoreRelics(const TArray<FFloorDie>& Bag,int32 Hero,TConstArrayView<FFloorMod> Steps,FFloorResult& Out,TFunctionRef<void(int32)> Note) const;
         bool bOpeningFight=false, bEvenUsed=false, bCommitted=false;
-        int32 Rerolled=0, SubSlot=INDEX_NONE, SentOff=INDEX_NONE;
+        int32 Rerolled=0;
         TArray<int32> First, Current, PrevSlots, PrevValues;
         FFloorResult Settled;
     };

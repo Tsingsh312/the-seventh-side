@@ -96,6 +96,14 @@ namespace DieCraft
     }
 }
 
+FString DieBody(int32 Kind)
+{
+    if(FRivalDie::Is(Kind)) return RivalBody(Kind);
+    if(const auto* Relic=Relics::Find(Kind)) return Relic->Case;
+    if(const auto* Look=DieCraft::LookFor(Kind)) return Look->Body;
+    return Kind>0 && Kind<Jewelry::First?FString::Printf(TEXT("Cast%02d"),Kind):FString(TEXT("Enamel"));
+}
+
 bool DressDie(UProceduralMeshComponent* Mesh,const FString& Numbers,int32 Kind,
               EDieGlaze Role,const FString& PreviousNumbers)
 {
@@ -166,7 +174,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFloorRelicTest,"TheSeventhSide.Floor.RelicMode
 bool FFloorRelicTest::RunTest(const FString& Parameters)
 {
     using namespace DiceTable;
-    TestEqual(TEXT("Two reworks, fourteen relics, six starters and nine drawers"),int32(UE_ARRAY_COUNT(Relics::Recipes)),31);
+    TestEqual(TEXT("Two reworks, fourteen relics, six starters, nine drawers and one copier"),int32(UE_ARRAY_COUNT(Relics::Recipes)),32);
     TSet<FString> Models;
     for(const auto& Recipe:Relics::Recipes){
         const int32 Id=Recipe.Id;
@@ -229,7 +237,7 @@ bool FFloorDieReliefTest::RunTest(const FString& Parameters)
 {
     using namespace DiceTable;
     using namespace DiceTable::DieCraft;
-    TestEqual(TEXT("Artwork including legacy save keys"),FFloorDie::Count,129);
+    TestEqual(TEXT("Artwork including legacy save keys"),FFloorDie::Count,130);
     for(int32 Kind=1;Kind<FFloorDie::Count;Kind++){
         Surface Pips,Rim;
         const auto Die=FFloorDie(Kind);

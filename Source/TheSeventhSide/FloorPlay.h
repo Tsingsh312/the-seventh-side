@@ -6,10 +6,10 @@
 namespace DiceTable
 {
     enum class EFloorAction : uint8 {
-        Help, Bag, Back, Page, Choose, Restart, Cast, Toss, Modify, Reserve, Remember,
+        Help, Bag, Back, Page, Choose, Restart, Cast, Toss, Modify, Remember,
         PutBack, KeepDie, SelectHero, StartRun, Teach, SkipLesson, Heroes, Settings, Home, SetOption, Quit, Gear, GearTake, GearSkip, GearPage, Reference,
         Pause, Resume, SaveRun, LoadRun, LeaveRun, ConfirmLeave, SaveAndLeave,
-        Atlas, AtlasGroup, AtlasPage, AtlasPick, Difficulty, Archives, ReleaseCable, Debt,
+        Atlas, AtlasGroup, AtlasPage, AtlasPick, Difficulty, Archives,
         DeskPick, DeskFace, DeskWant, DeskConfirm
     };
 
@@ -37,8 +37,8 @@ namespace DiceTable
         int32 Marked[2]={INDEX_NONE,INDEX_NONE}, Active=0;
         bool bPreview[2]={};
         float Built[Max]={};
-        FTransform Arrival[2]={FTransform::Identity,FTransform::Identity};
-        bool bArriving[2]={};
+        FTransform Arrival[5]={};
+        bool bArriving[5]={};
         FQuat Rotation[Max]={}, Goal[Max]={};
         bool bTurning[Max]={};
         float Glow[Max]={}, Opened=0;
@@ -187,7 +187,7 @@ namespace DiceTable
         // Sum of the rival's guard dice this round. It goes up after the
         // player's strike and lasts until the next one replaces it.
         int32 RivalGuard=0;
-        int32 Hero=0, Reserve=INDEX_NONE;
+        int32 Hero=0;
         enum class EMenu:uint8 {Home, Settings, Heroes, Pause, Leave, Atlas, Archives};
         FDiceAtlas Atlas;
         EMenu Menu=EMenu::Home;
@@ -203,13 +203,13 @@ namespace DiceTable
             for(int32 Id:Route.Gear) Kinds.Add(Id);
             return FMath::Max(1,(Kinds.Num()+5)/6);
         }
-        int32 Incoming=0, Taken=0, Page=0, Damage=0, Swaps=0, Lost=0, Guarded=0;
+        int32 Incoming=0, Taken=0, Page=0, Damage=0, Lost=0, Guarded=0;
         int32 Seed=0;
         int32 Level=0, Unlocked=0, Records=0;
         int32 CombatRound=1, EnemyShield=0, CarryNext=0, Energy=0, Rerolls=0, AnchorHit=0;
-        static constexpr int32 CableHit=30;
-        int32 PriorSum=0, Counter=0, DebtShield=0, Cable=INDEX_NONE, Gate=INDEX_NONE;
-        bool bLedger=false, bGateUsed=false, bDebt=false, bSecond=false, bForecast=false;
+        static constexpr int32 CableHit=20;
+        int32 Counter=0, DebtShield=0, Cable=INDEX_NONE, Gate=INDEX_NONE;
+        bool bLedger=false, bGateUsed=false, bDebt=false, bSecond=false;
         bool bForceRoll=false, bPrimed=false;
         // Draw effects wait here and play out one at a time.
         struct FDraw { int32 Source, Count; bool bReturn; };
@@ -238,6 +238,7 @@ namespace DiceTable
         bool NextDraw(FDraw& Out);
         int32 Deal(const FDraw& Draw);
         void LandDrawn(int32 Slot,int32 Value);
+        void Snare();
         TArray<FProcCue> Queue;
         int32 CueIndex=INDEX_NONE;
         float CueStart=0;
@@ -257,12 +258,16 @@ namespace DiceTable
         int32 GearN(int32 Kind) const {int32 N=0; for(int32 Id:Route.Gear) N+=Id==Kind; return N;}
         int32 SlotOf(int32 Kind) const;
         int32 FreeRolls() const;
-        // A kept bench may only be an ordering for the next draw.
-        bool CanSubstitute() const {return Hand.Bench.Num() && !Hand.LastMask && CanReroll();}
         bool CanReroll() const {return bForceRoll || Rerolls<FreeRolls() || Energy>0;}
-        bool CanSplit() const {return !bDebt && !bSecond && GearN(12)>0 && !GearN(9);}
+        // The note is always in force: two throws and two half strikes a round.
+        bool Halved() const {return bDebt || GearN(12)>0;}
+        void BeginSecond();
+        // The die a sheet of carbon paper takes this cast, and the sheet's slot.
+        int32 CopyFrom(int32& Sheet) const;
+        static constexpr int32 FullBag=60; // Copies stop here. A save holds 64.
+        int32 Copied=INDEX_NONE; // Kind taken by the last strike, for the log.
         void BeginReroll(int32 Mask);
-        void PrepareCast(bool Split);
+        void PrepareCast();
         void ApplyStrike();
         void DrawNext();
         int32 NetDamage() const {return FMath::Max(0,Result.Attack-EnemyShield)+Result.Pierce;}
@@ -297,7 +302,7 @@ namespace DiceTable
                 Worn(25,CombatRound>=4,4,0);
                 Worn(26,Route.HP<=30,3,3);
             }
-            if(bDebt){Out.Attack/=2; Out.Block/=2; Out.Pierce/=2;}
+            if(Halved()){Out.Attack/=2; Out.Block/=2; Out.Pierce/=2;}
             // Fixed hits from the chain and the cable are not part of the score.
             Out.Pierce+=AnchorHit+Counter;
             Out.Block+=DebtShield;
@@ -318,7 +323,6 @@ namespace DiceTable
             Result=ForCombat(Chain.Final);
         }
         void ClearChoices(){
-            Reserve=INDEX_NONE;
             Chain={};
         }
         void NewRound(){
@@ -329,6 +333,7 @@ namespace DiceTable
             Grown.Reset();
             Incoming=RivalGuard=Taken=Lane=Hit=HpLoss=0;
             Route.bLegacyRound=false;
+            ++Route.Turn;
             RivalKeep=(1<<Route.EnemyDice())-1;
             RivalFirst.Reset();
             DrawNext();
@@ -415,7 +420,7 @@ namespace DiceTable
             return FMath::Max(1,(Count+PageSize-1)/PageSize);
         }
         int32 Loss() const {
-            return (NetDamage()>=Route.EnemyHP || Gate>=0 || (bDebt && !bSecond)) ? 0 : FMath::Max(0,Incoming-Result.Block);
+            return (NetDamage()>=Route.EnemyHP || Gate>=0 || (Halved() && !bSecond)) ? 0 : FMath::Max(0,Incoming-Result.Block);
         }
     };
 }

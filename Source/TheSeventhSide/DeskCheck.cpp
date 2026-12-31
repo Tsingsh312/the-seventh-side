@@ -342,6 +342,28 @@ void AAfterHoursMode::DeskCheck(APlayerController* PC)
     }
     case 25: Shot(TEXT("Used"));Next(.3f);break;
     case 26:
+        // Cancel stands in for the way out, and a double click does not leave.
+        FloorAction(A::DeskPick,R.Bag.Num()-1);
+        Jump(120,.3f);break;
+    case 120:
+        Shot(TEXT("Cancel"));
+        Jump(121,.3f);break;
+    case 121:{
+        if(!Seek(A::DeskPick,INDEX_NONE) || R.FindOption(E::Skip)<0){Fail(TEXT("cancel missing"));return;}
+        for(const auto& Item:Floor.Hits) if(Item.Action==A::Choose && Item.Arg==R.FindOption(E::Skip)){
+            Fail(TEXT("leave offered with a die in hand"));return;
+        }
+        DeskPress();
+        if(Floor.Desk.Pick>=0 || Floor.Screen()!=EDesk::Pile){Fail(TEXT("cancel"));return;}
+        Jump(122,.08f);break;
+    }
+    case 122:
+        if(!Seek(A::Choose,R.FindOption(E::Skip))){Fail(TEXT("leave missing"));return;}
+        DeskPress();
+        if(R.IsMap() || Floor.Screen()!=EDesk::Pile){Fail(TEXT("double click left the room"));return;}
+        Pointer=FVector2D(4,4);
+        Jump(123,.5f);break;
+    case 123:
         FloorAction(A::DeskPick,R.Bag.Num()-1);
         FloorAction(A::DeskConfirm);
         if(Floor.Screen()!=EDesk::Carve){Fail(TEXT("artisan entry"));return;}
@@ -419,22 +441,32 @@ void AAfterHoursMode::DeskCheck(APlayerController* PC)
         Next(.4f); break;
     case 29: Shot(TEXT("Lane")); Next(.3f); break;
     case 30:
-        if(!Press(A::DeskConfirm)){Fail(TEXT("start trial"));return;}
-        Next(.4f); break;
+        if(!Press(A::DeskConfirm) || TrialThrow.Mask!=31 || CanSaveRun()){Fail(TEXT("start trial"));return;}
+        Jump(124,.55f); break;
+    case 124:
+        Shot(TEXT("TrialRoll"));
+        Jump(31,.1f); break;
     case 31:
-        if(Floor.Screen()==EDesk::Trial){
+        if(TrialThrow.Mask || Time<TrialThrow.Scored+1.9f) return;
+        if(Floor.Screen()!=EDesk::Trial){Fail(TEXT("trial result skipped"));return;}
+        if(R.FindOption(E::Retry)>=0){
             const int32 Keep=R.OptionFor(E::Keep,1,0);
             if(!Press(A::Choose,Keep) || !R.TrialHeld(1)){Fail(TEXT("hold trial die"));return;}
         }
         Next(.4f); break;
     case 32: Shot(TEXT("Trial")); Next(.3f); break;
     case 33:
-        if(Floor.Screen()==EDesk::Trial){
-            const int32 Held=R.TrialValues()[1];
-            if(!Press(A::DeskConfirm) || R.TrialValues()[1]!=Held){Fail(TEXT("trial reroll"));return;}
-        }
+        D.Had=R.TrialValues()[1];
+        D.Count=R.Bag.Num();
+        if(R.FindOption(E::Retry)>=0 && (!Press(A::DeskConfirm) || (TrialThrow.Mask&2))){Fail(TEXT("trial reroll"));return;}
         Next(.4f); break;
-    case 34: Shot(TEXT("TrialEnd")); Next(.3f); break;
+    case 34:
+        if(TrialThrow.Mask || Time<TrialThrow.Scored+1.9f) return;
+        if(Floor.Screen()!=EDesk::Trial || R.TrialValues()[1]!=D.Had || R.FindOption(E::Retry)>=0){Fail(TEXT("trial landing"));return;}
+        Shot(TEXT("TrialEnd")); Jump(125,.3f); break;
+    case 125:
+        if(R.FindOption(E::Take)>=0 && (!Press(A::DeskConfirm) || R.Bag.Num()!=D.Count+1)){Fail(TEXT("trial prize"));return;}
+        Jump(35,.2f); break;
     case 35: Open(Room::Locker); Next(.5f); break;
     case 36: Shot(TEXT("Locker")); Next(.3f); break;
     case 37:

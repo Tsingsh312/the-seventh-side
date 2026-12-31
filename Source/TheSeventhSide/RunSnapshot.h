@@ -28,6 +28,7 @@ struct FRunSnapshot
 
 private:
     bool bSchemaOne=false;
+    bool bOldCable=false;
     int32 Schema=0;
 };
 }

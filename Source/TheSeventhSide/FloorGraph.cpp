@@ -151,9 +151,29 @@ namespace DiceTable
             }
             for(int32 To:N.Next) LastRivals[To]|=LastRivals[Id];
         }
+        // Later opponents step in for some of the first ones. A stream of its
+        // own keeps rooms, roads and shops of every seed exactly where they were.
+        if(!bLegacyMap && !bOldCast){
+            FRandomStream Casting(int32(uint32(RunSeed)*0x9e3779b1u^uint32(Layer)*0x51ed270bu));
+            const int32 Pair=FirstLate+2*(Layer-1);
+            TArray<int32> Before;
+            Before.Init(0,Map.Num());
+            for(int32 Id=0;Id<Map.Num();++Id){
+                auto& N=Map[Id];
+                const int32 Draw=Casting.RandRange(0,99);
+                if(N.Type==ERoom::Elite && Draw<55) N.Rival=FirstLateElite+Layer-1;
+                else if(N.Type==ERoom::Fight && N.Rank>0 && Draw<60){
+                    const int32 Pick=Pair+(Draw&1), Other=Pair+1-(Draw&1);
+                    if(!(Before[Id]&(1<<Pick))) N.Rival=Pick;
+                    else if(!(Before[Id]&(1<<Other))) N.Rival=Other;
+                }
+                if(N.Rival!=INDEX_NONE) Before[Id]=1<<N.Rival;
+                for(int32 To:N.Next) Before[To]|=Before[Id];
+            }
+        }
         // Preserve the old generator's complete sequence for existing runs.
-        // Shops replace only mysteries on the two main forks, never a shortcut,
-        // the unique clock, a visible cache or a guaranteed removal opportunity.
+        // Shops replace only mysteries, never the unique clock, a visible cache
+        // or a guaranteed removal opportunity. Most lanes pass at least one.
         if(!bLegacyMap){
             auto ReplaceMystery=[&](int32 Rank,ERoom Room){
                 TArray<int32> ChoicesAtRank;
@@ -167,6 +187,7 @@ namespace DiceTable
             };
             ReplaceMystery(5,ERoom::Shop);
             ReplaceMystery(11,ERoom::Shop);
+            if(!bFewShops) for(int32 Rank:{3,9}) ReplaceMystery(Rank,ERoom::Shop);
             ReplaceMystery(-1,ERoom::Artisan);
         }
 

@@ -27,7 +27,8 @@ bool SceneFor(const FFloorRoute& R,FSceneKey& Out)
         Out.Layer=R.Layer;
         // The first duel happens where the game always began.
         Out.Site=R.Fights<=1?ESite::Pool:R.Enemy==4?ESite(int32(ESite::Bell)+R.BossId):
-            R.Enemy==3?ESite::Twins:ESite(int32(ESite::Watch)+R.Enemy);
+            R.Enemy>=FFloorRoute::FirstLate?ESite(int32(ESite::Sweeper)+R.Enemy-FFloorRoute::FirstLate):
+            ESite(int32(ESite::Watch)+R.Enemy);
         return true;
     }
     if(R.IsMap() || !R.Map.IsValidIndex(R.Current)) return false;
@@ -53,7 +54,9 @@ FSet BuildScene(const FSceneKey& Key)
         BuildWordless,BuildInverted,BuildEmpty,
         BuildWatch,BuildDiver,BuildCalendar,BuildTwins,
         BuildHatch,BuildMirror,BuildBench,BuildArtisan,
-        BuildShop,BuildLounge
+        BuildShop,BuildLounge,
+        BuildSweeper,BuildNetter,BuildPawnshop,BuildTurnstile,BuildProofroom,BuildPaperer,
+        BuildMooring,BuildConvoy,BuildCutout
     };
     static_assert(UE_ARRAY_COUNT(Builders)==int32(ESite::Count));
     FSet Set;
@@ -240,6 +243,7 @@ void AAfterHoursMode::SceneShots()
         for(int32 I=int32(ESite::Bell);I<=int32(ESite::Empty);++I) Out.Add({ESite(I),1+(I-int32(ESite::Bell))/3});
         for(int32 I=int32(ESite::Watch);I<=int32(ESite::Twins);++I) for(int32 L=1;L<=3;++L) Out.Add({ESite(I),L});
         for(int32 I=int32(ESite::Hatch);I<=int32(ESite::Lounge);++I) Out.Add({ESite(I),1});
+        for(int32 I=0;I<9;++I) Out.Add({ESite(int32(ESite::Sweeper)+I),1+(I<6?I/2:I-6)});
         return Out;
     }();
     auto Shot=[&](const TCHAR* View){
@@ -281,6 +285,35 @@ void AAfterHoursMode::SceneShots()
     }else if(SceneStep==3 && Time-SceneAt>.75f){
         Shot(TEXT("Play")); SceneAt=Time; SceneStep=4;
     }else if(SceneStep==4 && Time-SceneAt>.12f){
+        const int32 Site=int32(Stops[SceneStop].Site), Late=Site-int32(ESite::Sweeper);
+        if(Site>=int32(ESite::Bell) && Site<=int32(ESite::Empty)){
+            // A boss shows its page, where a changing print is explained.
+            Floor.Route.Enemy=FFloorRoute::BossClass;
+            Floor.Route.BossId=Site-int32(ESite::Bell);
+            Floor.Route.Layer=Stops[SceneStop].Layer;
+            bHelp=true;
+            SceneAt=Time; SceneStep=7;
+            return;
+        }
+        if(Late<0){++SceneStop; SceneStep=0; return;}
+        // Whoever lives here shows the dice they throw.
+        Floor.Route.Enemy=FFloorRoute::FirstLate+Late;
+        Floor.Route.Layer=Stops[SceneStop].Layer;
+        Floor.Route.Stage=2;
+        bRivalRack=true;
+        PrepareRack();
+        Cam->SetActorLocationAndRotation(FVector(-9.5,0,24),FRotator(-52,0,0));
+        SceneAt=Time; SceneStep=5;
+    }else if(SceneStep==5 && Time-SceneAt>.75f){
+        Shot(TEXT("Dice")); SceneAt=Time; SceneStep=6;
+    }else if(SceneStep==6 && Time-SceneAt>.12f){
+        for(auto& Die:Dice) Die->SetHiddenInGame(true);
+        bRivalRack=false;
+        ++SceneStop; SceneStep=0;
+    }else if(SceneStep==7 && Time-SceneAt>.4f){
+        Shot(TEXT("Page")); SceneAt=Time; SceneStep=8;
+    }else if(SceneStep==8 && Time-SceneAt>.12f){
+        bHelp=false;
         ++SceneStop; SceneStep=0;
     }else if(SceneStep>=10){
         const int32 Index=(SceneStep-10)/2;

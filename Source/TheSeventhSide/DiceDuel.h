@@ -62,7 +62,7 @@ namespace DiceTable
         }
         bool LockNpc(const TArray<int32>& Values){
             const int32 Count=Values.Num();
-            if(Step!=EStep::Npc || Rolls<1 || (Count!=5 && Count!=7 && Count!=9) || Values.Contains(0)) return false;
+            if(Step!=EStep::Npc || Rolls<1 || Count<1 || Count>9 || Values.Contains(0)) return false;
             NpcHand=Values; Rolls=0; Step=EStep::Player; return true;
         }
         // The player must finish the opponent AND exceed its total after this exchange.

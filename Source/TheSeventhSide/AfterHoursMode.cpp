@@ -1,5 +1,6 @@
 #include "AfterHoursMode.h"
 #include "DiceGeometry.h"
+#include "TableSound.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PointLightComponent.h"
@@ -14,8 +15,6 @@
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "UnrealClient.h"
 #include "Kismet/GameplayStatics.h"
-#include "Components/AudioComponent.h"
-#include "Sound/SoundWaveProcedural.h"
 #include "Kismet/KismetSystemLibrary.h"
 
 IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl,TheSeventhSide,"TheSeventhSide");
@@ -59,6 +58,7 @@ void AAfterHoursMode::BeginPlay(){
     bFloorCheck=FParse::Param(FCommandLine::Get(),TEXT("FloorCheck"));
     bFloor=bDuel && !bDuelCheck && !FParse::Param(FCommandLine::Get(),TEXT("Duel"));
     LoadFinishes();
+    DiceTable::Sound::Warm();
     SetupDice();
     if(bFloor){LoadPreferences();StartFloor();}
     else if(bDuel) StartDuel(); else Arrange();
@@ -99,24 +99,10 @@ void AAfterHoursMode::SetupDice(){
 }
 void AAfterHoursMode::Collide(UPrimitiveComponent* Component,AActor* Other,UPrimitiveComponent* Obstacle,FVector Impulse,const FHitResult& Hit){
     const double Impact=Impulse.Size();
-    if(!(bRolling||(bHeapShown&&!bHeapStill))||bQuiet||Impact<.061||Time-LastContact<.021||!GetWorld()->AllowAudioPlayback())return;
+    if(!(bRolling||TrialThrow.Mask||(bHeapShown&&!bHeapStill))||bQuiet||Impact<.061||Time-LastContact<.021||!GetWorld()->AllowAudioPlayback())return;
     LastContact=Time;
-    // Decaying inharmonic partials plus a short contact transient. Impulse sets loudness.
-    const float Hz=Obstacle&&Obstacle->IsA<UProceduralMeshComponent>()?1450.f:637.f;
-    constexpr int Rate=44100, Count=Rate/10;
-    TArray<int16> PCM;PCM.Reserve(Count);
-    const double F=Hz*FMath::FRandRange(.81f,1.15f)*2.*PI;
-    for(int j=0;j<Count;j++){
-        const double T=double(j)/Rate;
-        double Sample=.49*FMath::Sin(T*F)*FMath::Exp(-86*T)+.26*FMath::Sin(T*F*2.37)*FMath::Exp(-112*T);
-        Sample+=FMath::FRandRange(-.36f,.36f)*FMath::Exp(-403*T);
-        PCM.Add(int16(FMath::Clamp(Sample,-1.,1.)*26500));
-    }
-    auto* Wave=NewObject<USoundWaveProcedural>(this);
-    Wave->SetSampleRate(Rate); Wave->NumChannels=1;Wave->Duration=.1f;
-    Wave->QueueAudio(reinterpret_cast<uint8*>(PCM.GetData()),Count*sizeof(int16));
-    if(auto* Audio=UGameplayStatics::SpawnSound2D(this,Wave,FMath::Clamp(float(Impact*.48),.06f,.54f)))
-        Audio->StopDelayed(.12f);
+    // Each die answers with its own matter. Impulse sets loudness.
+    Knock(Component,!(Obstacle && Obstacle->IsA<UProceduralMeshComponent>()),FMath::Clamp(float(Impact*.48),.025f,.54f));
 }
 int32 AAfterHoursMode::TableCount() const {
     if(bFloor && bRivalRack) return Floor.Route.EnemyDice();
@@ -397,6 +383,12 @@ void AAfterHoursMode::Tick(float Dt){
         static const bool Skip=FParse::Param(FCommandLine::Get(),TEXT("NoShots"));
         if(Skip) FScreenshotRequest::Reset();
     };
+    TickBed();
+    // A heavy blow holds the whole table for a moment, clock included.
+    if(HitStop>0){
+        HitStop-=Dt;
+        Dt*=.04f;
+    }
     Time+=Dt;
     TunePicture();
     if(Fire)Fire->SetIntensity(.282+.032*FMath::Sin(Time*8.3)+.016*FMath::Sin(Time*16.5));
@@ -430,6 +422,7 @@ void AAfterHoursMode::Tick(float Dt){
         const float Width=FMath::Max(InAtlas?34.f*4/3:bFloor?58.f:45.f,34.f*W/H);
         Cam->GetCameraComponent()->SetFieldOfView(2.f*FMath::RadiansToDegrees(FMath::Atan(Width/120.f)));
     }
+    TickJolt(Dt);
     if(bFloor){
         static const bool Tour=FParse::Param(FCommandLine::Get(),TEXT("SceneShots"));
         if(!Tour) SyncScene();
@@ -466,6 +459,7 @@ void AAfterHoursMode::Tick(float Dt){
         if(bRolling) Check(Dt);
         UpdateRoom(Dt);
         SyncHeap();
+        TickTrial();
         UpdateDisplay(PC,Dt);
         return;
     }
@@ -506,7 +500,7 @@ void AAfterHoursMode::Tick(float Dt){
 
 // Short felt-muted glass notes for selection and scoring.
 void AAfterHoursMode::Chime(float PitchHz,float Gain){
-    if(bQuiet || !GetWorld()->AllowAudioPlayback()) return;
+    if(Loudness()<=0) return;
     constexpr int Rate=32000, Count=Rate/4;
     TArray<int16> Samples; Samples.SetNumUninitialized(Count);
     for(int i=0;i<Count;i++){
@@ -514,10 +508,7 @@ void AAfterHoursMode::Chime(float PitchHz,float Gain){
         const double Tone=.58*FMath::Sin(Phase)+.22*FMath::Sin(Phase*2.01)+.12*FMath::Sin(Phase*3.96);
         Samples[i]=int16(28000*Tone*FMath::Min(1.,T*400)*FMath::Exp(-24*T));
     }
-    auto* Wave=NewObject<USoundWaveProcedural>(this);
-    Wave->SetSampleRate(Rate); Wave->NumChannels=1;Wave->Duration=.25f;
-    Wave->QueueAudio(reinterpret_cast<uint8*>(Samples.GetData()),Count*sizeof(int16));
-    if(auto* Audio=UGameplayStatics::SpawnSound2D(this,Wave,Gain)) Audio->StopDelayed(.27f);
+    PlayPCM(Samples,Rate,Gain);
 }
 void AAfterHoursMode::StartDuel(){
     bDuel=true; bHelp=false; bHide=false; ResetHeld=0; NextStep=Time+.65f;

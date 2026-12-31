@@ -109,7 +109,7 @@ void AAfterHoursHUD::DrawAtlas(AAfterHoursMode& G)
 
     // Keep the material visible against the real table. Only shade the text.
     B.Mark(I::Halo,{250,382},877,C(.001f,.004f,.007f,.79f));
-    if(Group>0) B.FloatingLabel(FString(FFloorHeroes::Name(Group-1))+TEXT("专属"),{242,263},19,B.Mist);
+    if(Group>0) B.FloatingLabel(FFloorHeroes::Name(Group-1),{242,263},19,B.Mist);
     B.FloatingLabel(Die.Name(),{242,328},41,Hue,444);
     for(int32 Face=0;Face<6;++Face)
         B.Face(Die.Faces[Face]-'0',{242+(Face-2.5)*51.,406},42,B.Paper);

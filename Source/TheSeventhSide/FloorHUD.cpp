@@ -1,6 +1,7 @@
 #include "AfterHoursMode.h"
 #include "CombatPaint.h"
 #include "FloorHeroes.h"
+#include "RivalDice.h"
 #include "FloorGear.h"
 #include "Engine/Texture2D.h"
 
@@ -72,10 +73,11 @@ void AAfterHoursHUD::DrawFloor(AAfterHoursMode& G)
     B.Mark(I::Heart,{Left+52,Head},25,B.Red);
     B.Label(FString::Printf(TEXT("%d / 90"),R.HP),{Left+119,Head},19,Paper,94);
     const P Right(-Left-(Overlay?96:62),Head);
-    const bool Over=Control(Right,Overlay?122:56,48,Overlay?A::Back:A::Bag);
-    B.FloatingMark(Overlay?I::Back:I::Bag,Right-P(Overlay?30:0,Over?2:0),Over?27:24,Over?Gold:Paper);
+    const bool Over=Control(Right,Overlay?122:70,48,Overlay?A::Back:A::Bag);
+    B.FloatingMark(Overlay?I::Back:I::Die,Right-P(Overlay?30:13,Over?2:0),Over?27:24,Over?Gold:Paper);
     if(Overlay) B.FloatingLabel(TEXT("返回"),Right+P(14,Over?-2:0),19,Over?Gold:Paper,70);
     else{
+        B.FloatingLabel(FString::FromInt(R.Bag.Num()),Right+P(7,Over?-2:0),20,Over?Gold:Paper,40,0);
         B.Coins(Right-P(98,0),21,Gold);
         B.FloatingLabel(FString::FromInt(R.Gold),Right-P(77,0),20,Gold,50,0);
     }
@@ -115,11 +117,10 @@ void AAfterHoursHUD::DrawFloor(AAfterHoursMode& G)
         Binding(TEXT("留住 / 放开"),TEXT("单击  ·  1–0"),429);
         Binding(TEXT("检视骰子"),TEXT("长按"),471);
         Binding(TEXT("出手"),TEXT("Enter"),513);
-        Binding(TEXT("替补代替重掷"),TEXT("Q / E"),555);
-        Binding(TEXT("欠条再出手 / 解锁"),TEXT("X  /  C"),597);
-        Binding(TEXT("存档 / 读档"),TEXT("F5  /  F9"),639);
+        Binding(TEXT("存档 / 读档"),TEXT("F5  /  F9"),555);
         if(R.bCombat){
             B.Label(R.EnemyName(),{-441,715},17,Muted,126,0);
+            if(!R.bOldCast) B.Label(FRivalDie::Habit(R.Rival()),{76,715},16,Gold,350,0);
             // Identical dice share one print with a count, attack before guard.
             struct FPrint { FString Print; bool bGuard; int32 Count; };
             TArray<FPrint> Prints;

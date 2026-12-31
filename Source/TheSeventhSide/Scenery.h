@@ -126,5 +126,14 @@ namespace DiceTable
     void BuildArtisan(FSet& S,int32 Layer);
     void BuildShop(FSet& S,int32 Layer);
     void BuildLounge(FSet& S,int32 Layer);
+    void BuildSweeper(FSet& S,int32 Layer);
+    void BuildNetter(FSet& S,int32 Layer);
+    void BuildPawnshop(FSet& S,int32 Layer);
+    void BuildTurnstile(FSet& S,int32 Layer);
+    void BuildProofroom(FSet& S,int32 Layer);
+    void BuildPaperer(FSet& S,int32 Layer);
+    void BuildMooring(FSet& S,int32 Layer);
+    void BuildConvoy(FSet& S,int32 Layer);
+    void BuildCutout(FSet& S,int32 Layer);
     FSet BuildScene(const FSceneKey& Key);
 }

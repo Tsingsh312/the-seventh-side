@@ -27,7 +27,7 @@ namespace SignatureRules
 
     // Fixed bonuses have one source of truth for the reference, previews and commit.
     FFloorHeroes::FReward Fixed(const TArray<FFloorDie>& Bag,const TArray<int32>& Slots,
-                              int32 SentOff,int32 Hero,int32 Row,TFunctionRef<void(int32)> Note)
+                              int32 Hero,int32 Row,TFunctionRef<void(int32)> Note)
     {
         FFloorHeroes::FReward Out{TEXT(""),0,0};
         if(Slots.IsEmpty()) return Out;
@@ -35,10 +35,10 @@ namespace SignatureRules
                          Hero==2 && Row==0 ? Film : Hero==2 && (Row==4 || Row==10) ? StarMap : INDEX_NONE;
         if(Kind==INDEX_NONE) return Out;
         for(int32 Id=0;Id<Bag.Num();++Id){
-            if(Bag[Id].Kind!=Kind || Bag[Id].bCursedLocked || Id==SentOff || Slots.Contains(Id)!=(Kind!=StarMap)) continue;
+            if(Bag[Id].Kind!=Kind || Bag[Id].bCursedLocked || Slots.Contains(Id)!=(Kind!=StarMap)) continue;
             if(Kind==OnWatch) Out.Attack=4;
             if(Kind==FishHook) Out.Attack=2;
-            if(Kind==Film) Out.Block=12;
+            if(Kind==Film) Out.Block=16;
             if(Kind==StarMap) Out.Block=5;
             Note(Kind);
             break;
@@ -49,7 +49,7 @@ namespace SignatureRules
 
 FFloorHeroes::FReward FFloorHand::SignatureCombo(const TArray<FFloorDie>& Bag,int32 Hero,int32 Row) const
 {
-    return SignatureRules::Fixed(Bag,Slots,SentOff,Hero,Row,[](int32){});
+    return SignatureRules::Fixed(Bag,Slots,Hero,Row,[](int32){});
 }
 
 void FFloorHand::SignatureMods(const TArray<FFloorDie>& Bag,int32 Source,int32 Sacrificed,
@@ -63,7 +63,7 @@ void FFloorHand::SignatureMods(const TArray<FFloorDie>& Bag,int32 Source,int32 S
         for(int32 I=0;I<Slots.Num();++I) if(Disabled&(1<<I)) Filtered[I]=0;
     }
     const auto& V=Disabled?Filtered:Current;
-    const int32 Thrown=SubSlot==INDEX_NONE ? Rerolled : 0;
+    const int32 Thrown=Rerolled;
     const int32 Solo=SingleThrow(Thrown);
     const int32 Guards=GuardsOf(Bag,Slots);
     const auto Guard=[Guards](int32 J){return (Guards&(1<<J))!=0;};
@@ -106,7 +106,7 @@ void FFloorHand::SignatureMods(const TArray<FFloorDie>& Bag,int32 Source,int32 S
                 if(J!=I && V[J]==V[I]){Change(I,7-V[I]); break;}
             break;
         case Pilot:
-            if(SubSlot!=INDEX_NONE) Change(SubSlot,6);
+            if(Solo!=INDEX_NONE) Change(Solo,6);
             break;
         case StormEye:
             if(Solo==I && V[I]<6) Change(I,FMath::Min(6,V[I]+2));
@@ -192,11 +192,11 @@ void FFloorHand::SignatureScore(const TArray<FFloorDie>& Bag,int32 Hero,
     }
     const auto& V=Out.DisabledMask?Filtered:Out.Values;
     const int32 Row=Out.ComboRow;
-    const auto Guaranteed=Fixed(Bag,Slots,SentOff,Hero,Row,Note);
+    const auto Guaranteed=Fixed(Bag,Slots,Hero,Row,Note);
     Out.Attack+=Guaranteed.Attack;
     Out.Block+=Guaranteed.Block;
     if(Out.bScatter && Row){
-        const auto Beside=Fixed(Bag,Slots,SentOff,Hero,0,Note);
+        const auto Beside=Fixed(Bag,Slots,Hero,0,Note);
         Out.Attack+=Beside.Attack;
         Out.Block+=Beside.Block;
     }
@@ -220,31 +220,31 @@ void FFloorHand::SignatureScore(const TArray<FFloorDie>& Bag,int32 Hero,
         Seven|=V[A]+V[B]==7;
     });
     // Reroll traits use physical landings, before applying any face edits.
-    const int32 Thrown=SubSlot==INDEX_NONE ? Rerolled & ~Out.DisabledMask : 0;
+    const int32 Thrown=Rerolled & ~Out.DisabledMask;
     const int32 Solo=SingleThrow(Thrown);
     for(int32 Id=0;Id<Bag.Num();++Id){
         const int32 Kind=Bag[Id].Kind;
         if(Kind<Start || Kind>=Start+PerHero || Bag[Id].bCursedLocked) continue;
         const int32 I=Slots.IndexOfByKey(Id);
         int32 A=0,B=0;
-        if(Kind==Relief && SubSlot!=INDEX_NONE && (I==SubSlot || Id==SentOff)) A=18;
-        if(I==INDEX_NONE && Id!=SentOff){
+        if(I==INDEX_NONE){
             if(Kind==Vigil && Twin) B=4;
             if(Kind==DeepCurrent)
                 for(int32 J=0;J<Slots.Num();++J) if((Thrown&(1<<J)) && Current[J]==6) A+=3;
         }
         if(I!=INDEX_NONE && V[I]) switch(Kind){
-        case Tinder: if(V[I]==1) A=12; break;
+        case Tinder: if(V[I]==1) A=14; break;
         case CandleWax: if(Widest>=3) B=2; break;
-        case HearthAsh: if(PrevSlots.Contains(Id)) B=5; break;
-        case Kindling: for(int32 J=0;J<V.Num();++J) if(V[J]==1) A+=8; break;
+        case Relief: if(Fresh(I)) A=18; break;
+        case HearthAsh: if(PrevSlots.Contains(Id)) B=3; break;
+        case Kindling: for(int32 J=0;J<V.Num();++J) if(V[J]==1) A+=11; break;
         case Afterheat:
             EachPair(GuardsOf(Bag,PrevSlots)&~FloorDice::Unscored(Bag,PrevSlots,PrevValues),PrevValues,
-                [&](int32 X,int32 Y){ if(PrevValues[X]==PrevValues[Y]) A=12; });
+                [&](int32 X,int32 Y){ if(PrevValues[X]==PrevValues[Y]) A=9; });
             break;
         case Torchbearer: if(Row>0 && Out.IsolatedMask==(1<<I)) B=V[I]; break;
         case TwinCandles:
-            if(Row==2 || Row==8) for(int32 N=1;N<=FFloorDie::MaxFace;++N) if(Counts[N]==2){ A=6*N; break; }
+            if(Row==2 || Row==8) for(int32 N=1;N<=FFloorDie::MaxFace;++N) if(Counts[N]==2){ A=8*N; break; }
             break;
         case SunForge: A=2*Twin; break;
         case WatchOath: if(Counts[1]>=3 || Counts[2]>=3) B=6; break;
@@ -275,19 +275,20 @@ void FFloorHand::SignatureScore(const TArray<FFloorDie>& Bag,int32 Hero,
             A=Pairs>=3?30:Pairs==2?14:0;
             break;
         }
-        case Viewfinder: if(Solo>=0 && !Guard(Solo)) A=12; break;
+        case Viewfinder: if(Solo>=0 && !Guard(Solo)) A=16; break;
+        case LensFilter: if(Solo!=INDEX_NONE) A=8; break;
         case Vignette: if(Out.bScatter && (!Counts[3] || !Counts[4])) A=20; break;
         case FlashPowder: if(Solo!=INDEX_NONE && Current[Solo]==First[Solo]) B=4; break;
         case Develop: if(Solo!=INDEX_NONE) B=FMath::Abs(Current[Solo]-First[Solo]); break;
         case ReloadFilm:
-            if(SubSlot!=INDEX_NONE && !First.Contains(Current[SubSlot])) B=Current[SubSlot];
+            if(Solo!=INDEX_NONE && !First.Contains(Current[Solo])) B=Current[Solo];
             break;
         case WideAngle: if(Out.bScatter) A=B=2*Missing; break;
         case DoubleExposure:
             if(Solo!=INDEX_NONE){
                 const FloorDice::FScoredHand Was(First,FloorDice::Unscored(Bag,Slots,First));
                 const auto Bonus=FloorDice::RowReward(Hero,Was.Row,Was.bScatter);
-                A=Bonus.Attack;
+                A=Bonus.Attack+4;
                 B=Bonus.Block;
             }
             break;

@@ -1,4 +1,5 @@
 #include "AfterHoursMode.h"
+#include "TableSound.h"
 #include "FloorHeroes.h"
 #include "CombatPaint.h"
 #include "ImageUtils.h"
@@ -137,7 +138,10 @@ void AAfterHoursHUD::DrawHeroes(AAfterHoursMode& G)
             Row(TEXT("Settings"),A::Settings);
             Row(TEXT("Quit"),A::Quit);
         }else if(Options){
-            Row(TEXT("Sound"),A::SetOption,true,0,G.bQuiet?TEXT("Off"):TEXT("On"));
+            static const TCHAR* const Levels[]={TEXT("Off"),TEXT("25%"),TEXT("50%"),TEXT("75%"),TEXT("100%")};
+            Row(TEXT("Sound"),A::SetOption,true,0,Levels[G.bQuiet?0:G.Volume]);
+            Row(TEXT("Ambience"),A::SetOption,true,3,Levels[G.Ambience]);
+            Row(TEXT("Hit Shake"),A::SetOption,true,4,G.bShake?TEXT("On"):TEXT("Off"));
             Row(TEXT("Attack Trails"),A::SetOption,true,1,G.bTrails?TEXT("On"):TEXT("Off"));
             Row(TEXT("Combo Examples"),A::SetOption,true,2,G.bExamples?TEXT("On"):TEXT("Off"));
             Row(TEXT("Back"),A::Home);

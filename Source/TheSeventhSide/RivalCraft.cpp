@@ -45,7 +45,9 @@ static constexpr FFinish Finishes[]={
     {TEXT("Cast25"),TEXT("Cast15"),TEXT("Iron"),.769},
     {TEXT("Night"),TEXT("RelicBlue"),TEXT("Cast23"),.245},
     {TEXT("Cast07"),TEXT("Brass"),TEXT("Sun"),.747},
-    {TEXT("Cast09"),TEXT("Kit119"),TEXT("Pearl"),.262}
+    {TEXT("Cast09"),TEXT("Kit119"),TEXT("Pearl"),.262},
+    // Late cast, from the ash sweeper to the silhouette cutter.
+#include "RivalCastFinishes.inl"
 };
 static_assert(UE_ARRAY_COUNT(Finishes)==2*FRivalDie::Rivals);
 static_assert(FRivalDie::FirstLook>=FFloorDie::Count);
@@ -434,6 +436,8 @@ struct FShell : Relics::FModel
         }
     }
 
+#include "RivalCast.inl"
+
     void Carve(int32 Look)
     {
         const int32 Offset=Look-FRivalDie::FirstLook;
@@ -458,6 +462,15 @@ struct FShell : Relics::FModel
             case 10: Wordless(F);break;
             case 11: Inverted(F);break;
             case 12: Empty(F);break;
+            case 13: Sweeper(F);break;
+            case 14: Netter(F);break;
+            case 15: Pawnshop(F);break;
+            case 16: Turnstile(F);break;
+            case 17: Proofroom(F);break;
+            case 18: Paperer(F);break;
+            case 19: Mooring(F);break;
+            case 20: Convoy(F);break;
+            case 21: Cutout(F);break;
             default: checkNoEntry();break;
             }
         }
@@ -474,6 +487,11 @@ static void Print(Surface& Ink,Surface& Rim,const FString& Numbers)
 
 namespace DiceTable
 {
+const TCHAR* RivalBody(int32 Look)
+{
+    return FRivalDie::Is(Look)?RivalCraft::Finishes[Look-FRivalDie::FirstLook].Shell:TEXT("");
+}
+
 bool DressRival(UProceduralMeshComponent* Mesh,const FString& Numbers,int32 Look,const FString& PreviousNumbers)
 {
     if(!Mesh || !FRivalDie::Is(Look) || Numbers.Len()!=6) return false;
@@ -564,7 +582,7 @@ bool FFloorRivalModelsTest::RunTest(const FString& Parameters)
         }
         Pieces.Add(MoveTemp(Piece));
     }
-    TestEqual(TEXT("Thirteen attack and guard pairs"),Pieces.Num(),26);
+    TestEqual(TEXT("Every opponent has an attack and guard pair"),Pieces.Num(),2*FRivalDie::Rivals);
     for(const FString& Path:Packages) TestTrue(*Path,FPackageName::DoesPackageExist(Path));
 
     // All shells use the same engraving. Verify the printed side as well as the count.

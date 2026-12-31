@@ -1,11 +1,9 @@
 #include "AfterHoursMode.h"
 #include "Scenery.h"
 #include "Camera/CameraActor.h"
-#include "Components/AudioComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
-#include "Sound/SoundWaveProcedural.h"
 
 using namespace DiceTable;
 
@@ -31,10 +29,10 @@ namespace DiceTable::RoomMotion
 
     static float Ease(float A,float B,float T){return FMath::SmoothStep(A,B,T);}
 
-    static void Scrape(UWorld* World)
+    constexpr int32 ScrapeRate=32000;
+    static TArray<int16> Scrape()
     {
-        if(!World || !World->AllowAudioPlayback()) return;
-        constexpr int32 RateHz=32000, Samples=4000;
+        constexpr int32 Samples=4000;
         TArray<int16> Noise;
         Noise.SetNumUninitialized(Samples);
         FRandomStream Grain(907);
@@ -45,12 +43,7 @@ namespace DiceTable::RoomMotion
             Low+=.38f*(Sample-Low);
             Noise[I]=int16(23500*(Sample-Low)*FMath::Sin(PI*T)*(.68f+.3f*FMath::Sin(63*T+21*T*T)));
         }
-        auto* Wave=NewObject<USoundWaveProcedural>(World);
-        Wave->SetSampleRate(RateHz);
-        Wave->NumChannels=1;
-        Wave->Duration=float(Samples)/RateHz;
-        Wave->QueueAudio(reinterpret_cast<uint8*>(Noise.GetData()),Samples*sizeof(int16));
-        if(auto* Audio=UGameplayStatics::SpawnSound2D(World,Wave,.085f)) Audio->StopDelayed(.15f);
+        return Noise;
     }
 }
 
@@ -491,7 +484,7 @@ void AAfterHoursMode::Engrave(int32 Index,float Before,float Age)
         FRotator(6,-17.+Saw*4.,0),Ease(.16f,.29f,Age)-Ease(.88f,1.04f,Age));
     for(int32 J=0;J<3;++J){
         const float On=.36f+.17f*J;
-        if(Before<On && Age>=On && !bQuiet) Scrape(GetWorld());
+        if(Before<On && Age>=On) PlayPCM(Scrape(),ScrapeRate,.085f);
     }
     const double Sweep=Ease(.84f,1.02f,Age)-Ease(1.075f,1.32f,Age);
     Place(1,{(1.-Sweep)*5.2,.3*(1.-Sweep),.034+.44*(1.-Sweep)},

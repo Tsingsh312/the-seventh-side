@@ -18,7 +18,7 @@ namespace FloorDice
         Draught, Cable, Ballast, Compass, ShadowBox, Cutter, PrintClip, SeventhPlate,
         // Starters: one attack and one defense die for each hero, in hero order.
         Shears, LampNiche, Harpoon, HullPlank, Magnesium, DarkCloth,
-        Creel, Drawer, Fuse, ReturnBox, EmberBox, TowRope, BurstCamera, Knocker, EmptyBag
+        Creel, Drawer, Fuse, ReturnBox, EmberBox, TowRope, BurstCamera, Knocker, EmptyBag, CarbonPaper
     };
     struct FEntry
     {
@@ -61,32 +61,32 @@ namespace FloorDice
         {TEXT("紫英"), TEXT("123556"), TEXT("场上恰好有三颗奇数时，攻击 +3。")},
         {TEXT("天平"), TEXT("123456"), TEXT("两颗防御骰相差偶数时，都变成平均点数。")},
         {TEXT("刻尺"), TEXT("122345"), TEXT("它的前后两个点数都在场时，攻击 +4。")},
-        {TEXT("双子星"), TEXT("112566"), TEXT("它恰好配成一对时，两颗一起翻面，1 和 6、2 和 5 互换。")},
-        {TEXT("信鸽"), TEXT("123456"), TEXT("它整轮没上场时，替补翻到上轮的最低点。")},
-        {TEXT("驿铃"), TEXT("123356"), TEXT("它作为替补上场时，攻击和格挡各 +6。")},
+        {TEXT("双子星"), TEXT("112566"), TEXT("和任意一颗骰子凑成一对时，两颗一起翻面，1、6 互换，2、5 互换。")},
+        {TEXT("信鸽"), TEXT("123456"), TEXT("它没上场时，场上点数最低的一颗翻到上轮出现过的最高点数。")},
+        {TEXT("驿铃"), TEXT("123356"), TEXT("上轮没上场、这轮上场时，攻击和格挡各 +6。")},
         {TEXT("回声"), TEXT("122556"), TEXT("连续两轮上场且点数相同时，攻击再加它的点数。")},
         {TEXT("移星"), TEXT("123456"), TEXT("这颗骰子没重掷过时，点数加 1 或减 1，取得分较高的一边。")},
         {TEXT("棱光"), TEXT("123456"), TEXT("凑成散点时，攻击 +10，格挡 +6。")},
         {TEXT("砝码"), TEXT("112255"), TEXT("骰袋至多 7 颗时，每颗 1 点骰提供 2 点攻击和 1 点格挡。")},
         {TEXT("蚀刻"), TEXT("123446"), TEXT("从第二轮起，每颗上轮没出场的骰子提供 8 点攻击。")},
         {TEXT("缺月"), TEXT("123456"), TEXT("凑成散点时，一颗骰子翻到场上缺少的 2、3、4 或 5。")},
-        {TEXT("星门"), TEXT("123456"), TEXT("它在场时，本轮换上的替补翻到总分最高的一面。")},
+        {TEXT("星门"), TEXT("123456"), TEXT("它在场且这轮只重掷一颗骰子时，那颗翻到得分最高的一面。")},
         {TEXT("天穹"), TEXT("123456"), TEXT("顺子或五条额外获得 16 点格挡。")},
         #include "SignatureDice.inl"
         {TEXT("我独自升级"), TEXT("112234"), TEXT("落单计分时，点数按三倍计入攻击，随机一面永久 +3。这一击打死敌人则 +8。最高 60。")},
         {TEXT("储液罐"), TEXT("123456"), TEXT("重掷前随机改变三面和液色。1% 概率六面全变 6，之后不再变化。")},
-        {TEXT("余烬芯"), TEXT("122345"), TEXT("计分时格挡 +6，达到 4 点清除 1 层减益。保留它可留下全部余盾。")},
+        {TEXT("余烬芯"), TEXT("122345"), TEXT("计分时格挡 +4，达到 4 点清除 1 层减益。保留它可留下全部余盾。")},
         {TEXT("焊锡块"), TEXT("223346"), TEXT("顺子或对子把最低点补到均值。与另一颗火骰同场时，两颗的点数之和再攻击一次。")},
         {TEXT("倒灌风门"), TEXT("113455"), TEXT("出 1 时不计分，能量 +1。献祭能提高总分时，移除这颗的计分，火骰基础攻击 +30%。")},
-        {TEXT("余烬王座残片"), TEXT("114566"), TEXT("半血以下，基础攻防各 +1。出手时把全部格挡按 1.5 倍转成攻击。")},
-        {TEXT("吃水标"), TEXT("123456"), TEXT("首掷低于上轮均值时重排抽取顺序。计分时让下一颗骰子前移一位。")},
-        {TEXT("逆缆扣"), TEXT("233445"), TEXT("被锁定时，可花 1 次重掷解锁，反击 30 点。")},
+        {TEXT("余烬王座残片"), TEXT("114566"), TEXT("半血以下，基础攻防各 +1。出手时把全部格挡按 1.25 倍转成攻击。")},
+        {TEXT("吃水标"), TEXT("123456"), TEXT("这轮总点数比上轮低时，每低 1 点，攻击 +3，最多 +18。")},
+        {TEXT("逆缆扣"), TEXT("233445"), TEXT("精英战和首领战里，它每轮只能掷一次，出手时额外造成 20 点穿透伤害。")},
         {TEXT("压舱石"), TEXT("112566"), TEXT("常规重掷不会降低它的点数。石之门重掷时留在原处。")},
         {TEXT("无潮港罗盘"), TEXT("133456"), TEXT("这轮最多重掷两次。重掷后点数没变时，顺时针翻到下一面。")},
         {TEXT("暗箱格"), TEXT("123346"), TEXT("有同点骰子时，取其中最高的点数，按同点骰子的颗数生成虚影攻击。")},
-        {TEXT("裁片刀"), TEXT("233446"), TEXT("达到 5 点时，本轮攻击的一半转为穿透伤害，向下取整。裁掉虚影再加 2 点攻击。")},
+        {TEXT("裁片刀"), TEXT("233446"), TEXT("达到 4 点时，攻击 +6，再把一半攻击转为穿透伤害。裁掉虚影时，改为攻击 +12。")},
         {TEXT("显影夹"), TEXT("224455"), TEXT("连续两轮打出同一组合，再得一次基础组合奖励。清除 1 层噪点，攻击 +2。")},
-        {TEXT("第七张底片"), TEXT("111566"), TEXT("这颗骰子落单计分时，伤害翻倍。每战限一次。")},
+        {TEXT("第七张底片"), TEXT("111566"), TEXT("这颗骰子落单计分时，伤害翻倍。每轮限一次。")},
         {TEXT("火剪"), TEXT("123456"), TEXT("点数计入攻击。")}, // 114
         {TEXT("灯龛"), TEXT("123456"), TEXT("点数计入格挡。")},
         {TEXT("鱼叉"), TEXT("123456"), TEXT("点数计入攻击。")},
@@ -97,14 +97,15 @@ namespace FloorDice
         {TEXT("抽屉"), TEXT("123456"), TEXT("掷出偶数时，从骰袋再摸 1 颗掷上桌。")},
         {TEXT("引线"), TEXT("112233"), TEXT("每次落桌，都从骰袋再摸 1 颗掷上桌。")},
         {TEXT("归还箱"), TEXT("134456"), TEXT("掷出 4 点以上时，先记下点数，再回骰袋，换 1 颗掷上桌。")},
-        {TEXT("火种匣"), TEXT("122334"), TEXT("每次落桌，再摸 1 颗掷上桌。摸到攻击骰时，攻击 +4。")},
+        {TEXT("火种匣"), TEXT("122334"), TEXT("掷出 3 点以上时，再摸 1 颗掷上桌。摸到攻击骰时，攻击 +4。")},
         {TEXT("拖缆"), TEXT("123556"), TEXT("掷出 5 或 6 时，从骰袋再摸 2 颗掷上桌。")},
-        {TEXT("连拍机"), TEXT("123456"), TEXT("掷出场上没有的点数时，从骰袋再摸 1 颗掷上桌。")},
+        {TEXT("连拍机"), TEXT("123456"), TEXT("掷出场上没有的点数时，从骰袋再摸 2 颗掷上桌。")},
         {TEXT("门环"), TEXT("122346"), TEXT("本轮每摸过 1 颗骰子，攻击 +3。")},
         {TEXT("空袋子"), TEXT("112345"), TEXT("骰袋里的骰子全部上桌时，格挡 +8。")},
+        {TEXT("复写纸"), TEXT("223556"), TEXT("掷出 5 点以上时，复制场上品级最高的另一颗骰子，放进骰袋，打完这场消失。每轮一次。")},
     };
     static_assert(FirstSignature==46 && Shears==FFloorDie::FirstStarter && Creel==FFloorDie::FirstDrawer);
-    static_assert(EmptyBag+1==FFloorDie::Count && UE_ARRAY_COUNT(Catalogue)==FFloorDie::Count);
+    static_assert(CarbonPaper==FFloorDie::Carbon && CarbonPaper+1==FFloorDie::Count && UE_ARRAY_COUNT(Catalogue)==FFloorDie::Count);
 
     // Never change a physical face to zero. A separate mask is applied while
     // ranking the hand, and is also used by every trigger that looks at pips.
@@ -189,14 +190,14 @@ namespace FloorDice
         int32 Attack=0, Block=0;
     };
     FDistinctBonus DistinctBonus(const TArray<FFloorDie>& Bag,TConstArrayView<int32> Slots,
-                                 int32 SentOff,int32 Hero,int32 Row,bool Scatter)
+                                 int32 Hero,int32 Row,bool Scatter)
     {
         FDistinctBonus Out;
         const bool Distinct=Scatter || Row==4 || Row==10;
         if((!Distinct && Row!=7 && Row!=11) || Slots.IsEmpty()) return Out;
         for(int32 Id=0;Id<Bag.Num();++Id){
             if(Bag[Id].bCursedLocked) continue;
-            if(Bag[Id].Kind==Scoreboard && Scatter && Id!=SentOff && !Slots.Contains(Id))
+            if(Bag[Id].Kind==Scoreboard && Scatter && !Slots.Contains(Id))
                 Out.ScoreboardActive=true;
             if(Distinct && Bag[Id].Kind==Darkroom && Slots.Contains(Id)) Out.DarkroomActive=true;
             if(Scatter && Bag[Id].Kind==Prism && Slots.Contains(Id)) Out.PrismActive=true;
@@ -270,7 +271,7 @@ int32 FFloorDie::TierOf(int32 Kind)
     if(Kind<0 || Kind>=Count) return 0;
     if(Kind>=100){
         static constexpr int32 Tiers[]={2,2,1,1,2,3,1,1,2,2,1,1,2,3,
-            0,0,0,0,0,0, 0,1,2,1,2,2,2,2,1};
+            0,0,0,0,0,0, 0,1,2,1,2,2,2,2,1,2};
         static_assert(100+UE_ARRAY_COUNT(Tiers)==Count);
         return Tiers[Kind-100];
     }
@@ -295,7 +296,7 @@ FFloorDie::FFloorDie(int32 InKind)
       Faces(FloorDice::Catalogue[Kind].Faces)
 {}
 
-FString FFloorDie::Name() const { return FloorDice::Catalogue[Kind].Name; }
+FString FFloorDie::Name() const { return FString(FloorDice::Catalogue[Kind].Name)+(bCopy?TEXT(" 复制"):TEXT("")); }
 FString FFloorDie::Info() const
 {
     if(bCursedLocked) return TEXT("诅咒锁定，不能改面、移除或计分。");
@@ -338,24 +339,17 @@ void FFloorHand::Draw(const TArray<FFloorDie>& Bag, FRandomStream& Random, bool 
     bRoles=true;
     bMoreRerolls=false;
     PriorRoll.Reset();
-    SentOff=SubSlot=INDEX_NONE;
     First.Reset();
     Current.Reset();
     Slots.Reset();
-    Bench.Reset();
     if(!ensure(!Bag.IsEmpty())) return;
 
-    // A single shuffle keeps the remaining eligible substitutes uniform too.
     TArray<int32> Order;
     Order.Reserve(Bag.Num());
     for(int32 I=0; I<Bag.Num(); ++I) Order.Add(I);
     for(int32 I=Order.Num()-1; I>0; --I) Order.Swap(I,Random.RandRange(0,I));
     const int32 Hand=FMath::Min(FMath::Clamp(Opening,1,Table),Order.Num());
     Slots.Append(Order.GetData(),Hand);
-    if(!bOpeningFight && !PrevSlots.IsEmpty()){
-        for(int32 I=Hand; I<Order.Num() && Bench.Num()<2; ++I)
-            if(!PrevSlots.Contains(Order[I])) Bench.Add(Order[I]);
-    }
 }
 
 int32 FFloorHand::GuardsOf(const TArray<FFloorDie>& Bag,TConstArrayView<int32> Ids) const
@@ -369,7 +363,6 @@ int32 FFloorHand::GuardsOf(const TArray<FFloorDie>& Bag,TConstArrayView<int32> I
 int32 FFloorHand::Extend(int32 Id)
 {
     if(bCommitted || Slots.Num()>=Table || Slots.Contains(Id) || Current.Num()!=Slots.Num()) return INDEX_NONE;
-    Bench.Remove(Id);
     ++Drawn;
     return Slots.Add(Id);
 }
@@ -378,7 +371,6 @@ void FFloorHand::Return(const TArray<FFloorDie>& Bag,int32 Slot,int32 Id)
 {
     if(bCommitted || !Current.IsValidIndex(Slot) || Slots.Contains(Id)) return;
     (Guard(Bag,Slot)?BankBlock:BankAttack)+=Current[Slot];
-    Bench.Remove(Id);
     ++Drawn;
     Slots[Slot]=Id;
 }
@@ -405,28 +397,22 @@ void FFloorHand::AllowReroll()
         bCommitted=false;
     }
     bMoreRerolls=true;
-    Bench.Reset();
 }
 
-bool FFloorHand::Substitute(int32 Slot, int32 BenchIndex)
+// Same dice, thrown again as if for the first time.
+void FFloorHand::Renew()
 {
-    if(bOpeningFight || bCommitted || bMoreRerolls || Rerolled || SubSlot!=INDEX_NONE || First.IsEmpty() ||
-       !Slots.IsValidIndex(Slot) || (Kept&(1<<Slot)) || !Bench.IsValidIndex(BenchIndex)) return false;
-    const int32 Incoming=Bench[BenchIndex];
-    if(Slots.Contains(Incoming) || PrevSlots.Contains(Incoming)) return false;
-    SentOff=Slots[Slot];
-    SubSlot=Slot;
-    Slots[Slot]=Incoming;
-    Bench.Reset();
-    Current.Reset(); // No preview of the retired die while the new one is moving.
-    return true;
+    bCommitted=bMoreRerolls=false;
+    Rerolled=LastMask=Kept=0;
+    First.Reset();
+    Current.Reset();
+    PriorRoll.Reset();
 }
 
-// Called for loose dice only, as each lands. A substitute didn't make
-// the original throw and must never inherit the departing die's roll.
+// Called for loose dice only, as each lands.
 int32 FFloorHand::RolledValue(const TArray<FFloorDie>& Bag, int32 Slot, int32 Raw) const
 {
-    if(bOpeningFight || bCommitted || (Rerolled && !bMoreRerolls) || (SubSlot==Slot && !Rerolled) || !First.IsValidIndex(Slot) ||
+    if(bOpeningFight || bCommitted || (Rerolled && !bMoreRerolls) || !First.IsValidIndex(Slot) ||
        !Slots.IsValidIndex(Slot) || !Bag.IsValidIndex(Slots[Slot])) return Raw;
     const auto& Die=Bag[Slots[Slot]];
     if(Die.bCursedLocked) return Raw;
@@ -445,13 +431,9 @@ void FFloorHand::Land(const TArray<int32>& Values, int32 RerollMask)
         First=Values;
     }else{
         if(RerollMask<=0 || RerollMask>All()) return;
-        if(SubSlot!=INDEX_NONE && !Rerolled && RerollMask!=(1<<SubSlot)) return;
         PriorRoll=Current.IsEmpty()?First:Current;
         LastMask=RerollMask;
         Rerolled|=RerollMask;
-        // AllowReroll already closed substitutions. A draught forecast may
-        // still need the original reserve order after the physical throw.
-        if(!bMoreRerolls) Bench.Reset();
         bMoreRerolls=false;
     }
     Current=Values;
@@ -534,7 +516,7 @@ TArray<FFloorMod> FFloorHand::CollectMods(const TArray<FFloorDie>& Bag,int32 Sou
             if(Prev!=INDEX_NONE && !(Rerolled & (1<<I))) Add(Kind,I,PrevValues[Prev]);
             break;
         case Backdraft: case Cutter:{
-            if(Kind==Cutter && V<5) break;
+            if(Kind==Cutter && V<4) break;
             FFloorMod& Option=Options.AddDefaulted_GetRef();
             Option.Kind=Kind;
             Option.SpecialSlot=I;
@@ -578,8 +560,8 @@ TArray<FFloorMod> FFloorHand::CollectMods(const TArray<FFloorDie>& Bag,int32 Sou
             }
             break;
         case Gate:
-            if(SubSlot!=INDEX_NONE)
-                for(int32 N=1;N<=6;N++) Add(Kind,SubSlot,N);
+            if(const int32 Solo=SignatureRules::SingleThrow(Rerolled);Solo!=INDEX_NONE)
+                for(int32 N=1;N<=6;N++) Add(Kind,Solo,N);
             break;
         default: break;
         }
@@ -594,12 +576,13 @@ TArray<FFloorMod> FFloorHand::CollectMods(const TArray<FFloorDie>& Bag,int32 Sou
             for(int32 J=I+1; J<Slots.Num(); ++J)
                 Add(SwapLane,I,Current[J],J,Current[I]);
     }
-    if((Source<0 || Source==Total+1) && SubSlot!=INDEX_NONE && !PrevValues.IsEmpty()){
+    if((Source<0 || Source==Total+1) && !PrevValues.IsEmpty()){
         for(int32 Id=0;Id<Bag.Num();++Id){
-            if(Bag[Id].Kind!=Pigeon || Bag[Id].bCursedLocked || Id==SentOff || Slots.Contains(Id)) continue;
-            int32 Lowest=6;
-            for(int32 I=0;I<PrevSlots.Num();++I) if(!Bag[PrevSlots[I]].bCursedLocked) Lowest=FMath::Min(Lowest,PrevValues[I]);
-            Add(Pigeon,SubSlot,Lowest);
+            if(Bag[Id].Kind!=Pigeon || Bag[Id].bCursedLocked || Slots.Contains(Id)) continue;
+            int32 Highest=0, Lowest=FFloorDie::MaxFace;
+            for(int32 I=0;I<PrevSlots.Num();++I) if(!Bag[PrevSlots[I]].bCursedLocked) Highest=FMath::Max(Highest,PrevValues[I]);
+            for(int32 I=0;I<Total;++I) if(Available(I)) Lowest=FMath::Min(Lowest,Current[I]);
+            if(Highest>Lowest) for(int32 I=0;I<Total;++I) if(Current[I]==Lowest) Add(Pigeon,I,Highest);
             break;
         }
     }
@@ -613,7 +596,7 @@ FFloorHeroes::FReward FFloorHand::ComboReward(const TArray<FFloorDie>& Bag,int32
 {
     if(bOpeningFight) return FFloorHeroes::Reward(Hero,Row);
     auto Total=FFloorGear::ComboReward(Hero,Row,Gear);
-    const auto Extra=FloorDice::DistinctBonus(Bag,Slots,SentOff,Hero,Row,!Row);
+    const auto Extra=FloorDice::DistinctBonus(Bag,Slots,Hero,Row,!Row);
     const auto Signature=SignatureCombo(Bag,Hero,Row);
     Total.Attack+=Extra.Attack+Signature.Attack;
     Total.Block+=Extra.Block+Signature.Block;
@@ -651,7 +634,7 @@ FFloorChain FFloorHand::AutoMods(const TArray<FFloorDie>& Bag,int32 Hero,TConstA
     int32 Sacrificed=0;
     int64 Best=Rank(Chain.Final);
     for(int32 I=0;I<Slots.Num()+2;++I){
-        if((I==Slots.Num() && !Relay) || (I==Slots.Num()+1 && SubSlot<0)) continue;
+        if((I==Slots.Num() && !Relay) || (I==Slots.Num()+1 && PrevSlots.IsEmpty())) continue;
         auto Options=Working.CollectMods(Bag,I,Sacrificed);
         if(Options.IsEmpty()) continue;
         FFloorMod& Step=Chain.Steps.AddDefaulted_GetRef();
@@ -738,7 +721,7 @@ FFloorResult FFloorHand::Score(const TArray<FFloorDie>& Bag,int32 Hero,TConstArr
 
     bool bHasStands=false;
     for(int32 ID=0; ID<Bag.Num(); ++ID){
-        if(ID==SentOff || Slots.Contains(ID) || Bag[ID].bCursedLocked) continue;
+        if(Slots.Contains(ID) || Bag[ID].bCursedLocked) continue;
         bHasStands|=Bag[ID].Kind==Stands;
     }
     bool bLowGuard=false;
@@ -758,7 +741,7 @@ FFloorResult FFloorHand::Score(const TArray<FFloorDie>& Bag,int32 Hero,TConstArr
         Out.Block+=5;
         Note(Stands);
     }
-    const auto Distinct=DistinctBonus(Bag,Slots,SentOff,Hero,Row,Out.bScatter);
+    const auto Distinct=DistinctBonus(Bag,Slots,Hero,Row,Out.bScatter);
     Out.Attack+=Distinct.Attack;
     Out.Block+=Distinct.Block;
     if(Distinct.ScoreboardActive) Note(Scoreboard);
@@ -766,8 +749,6 @@ FFloorResult FFloorHand::Score(const TArray<FFloorDie>& Bag,int32 Hero,TConstArr
     if(Distinct.FirmamentActive) Note(Firmament);
 
     // Physical triggers use the landed values, not the previewed modifications.
-    // A substitute never inherits the departing die's first throw.
-    const bool bNatural=SubSlot==INDEX_NONE;
     bool bJump=false, bPhoto=false, bFloat=false;
     bool bWick=false, bShade=false, bCrest=false, bTide=false, bShutter=false;
     int32 BreathBonus=0, LaneBonus=0, KeyPass=0, BookPass=0;
@@ -775,7 +756,7 @@ FFloorResult FFloorHand::Score(const TArray<FFloorDie>& Bag,int32 Hero,TConstArr
         if(!V[I]) continue;
         switch(Bag[Slots[I]].Kind){
         case Dive:
-            if(bNatural && (Rerolled & (1<<I)) && First[I]==1 && Current[I]==6) bJump=true;
+            if((Rerolled & (1<<I)) && First[I]==1 && Current[I]==6) bJump=true;
             break;
         case Buoy:
             if(Hand.bStraight){
@@ -789,7 +770,7 @@ FFloorResult FFloorHand::Score(const TArray<FFloorDie>& Bag,int32 Hero,TConstArr
             bPhoto=!Rerolled && Hand.Sum<=5*Total/2 && (Bonus.Attack || Bonus.Block);
             break;
         case Key:
-            if(bNatural && Rerolled==(1<<I)) KeyPass=First[I];
+            if(Rerolled==(1<<I)) KeyPass=First[I];
             break;
         case Logbook:
             if((Pairs==2 || Hand.Most==4) && Counts[V[I]]==1) BookPass=V[I];
@@ -810,7 +791,7 @@ FFloorResult FFloorHand::Score(const TArray<FFloorDie>& Bag,int32 Hero,TConstArr
             bTide|=V[I]<7 && Counts[7-V[I]]>0;
             break;
         case Shutter:
-            bShutter=bNatural && Rerolled>0 && FMath::IsPowerOfTwo(uint32(Rerolled)) &&
+            bShutter=Rerolled>0 && FMath::IsPowerOfTwo(uint32(Rerolled)) &&
                 LiveRow(Bag,Slots,First)!=LiveRow(Bag,Slots,Current);
             break;
         default: break;
@@ -853,7 +834,7 @@ FFloorResult FFloorHand::Score(const TArray<FFloorDie>& Bag,int32 Hero,TConstArr
         case Salt: if(Pip%2==0 && !(Rerolled & (1<<I))) Magnitude=2; break;
         case Amethyst: if(Counts[1]+Counts[3]+Counts[5]==3) Magnitude=3; break;
         case Ruler: if(Pip>1 && Pip<FFloorDie::MaxFace && Counts[Pip-1] && Counts[Pip+1]) Magnitude=4; break;
-        case Bell: if(SubSlot==I) Magnitude=6; break;
+        case Bell: if(Fresh(I)) Magnitude=6; break;
         case Echo:{
             const int32 Prev=PrevSlots.IndexOfByKey(Slots[I]);
             if(PrevValues.IsValidIndex(Prev) && PrevValues[Prev]==Pip) Magnitude=FMath::Max(Magnitude,Pip);
@@ -886,7 +867,11 @@ FFloorResult FFloorHand::Score(const TArray<FFloorDie>& Bag,int32 Hero,TConstArr
         Out.Attack+=2;
         Out.ActiveGear.AddUnique(FFloorGear::Developer);
     }
-    if(!Gear.IsEmpty()) FFloorGear::Apply(Gear,Out,Bag.Num(),Rerolled,SubSlot!=INDEX_NONE,Kept);
+    if(!Gear.IsEmpty()) {
+        int32 Newcomers=0;
+        for(int32 I=0;I<Total;++I) Newcomers+=Fresh(I);
+        FFloorGear::Apply(Gear,Out,Bag.Num(),Rerolled,Newcomers,Kept);
+    }
     ScoreRelics(Bag,Hero,Steps,Out,Note);
     // The higher defensive baton wins, then a solo reroll, then a passive pass.
     if(BatonPass || KeyPass || BookPass)
@@ -917,7 +902,7 @@ void FFloorHand::ScoreRelics(const TArray<FFloorDie>& Bag,int32 Hero,TConstArray
     auto Kind=[&](int32 I){return Bag[Slots[I]].Kind;};
     auto Guard=[&](int32 I){return (Out.GuardMask&(1<<I))!=0;};
     int32 Counts[FFloorDie::MaxFace+1]={}, Sum=0, Lowest=INDEX_NONE, LiveCount=0, FireAttack=0;
-    bool HasThrone=false, HasPlate=false, HasBox=false, HasClip=false;
+    bool HasThrone=false, HasPlate=false, HasBox=false, HasClip=false, HasMark=false;
     int32 SolderPartner=0, Cores=0;
     for(int32 I=0;I<Slots.Num();++I){
         if(!Live(I)){
@@ -946,8 +931,9 @@ void FFloorHand::ScoreRelics(const TArray<FFloorDie>& Bag,int32 Hero,TConstArray
                 SolderPartner=FMath::Max(SolderPartner,V[I]+V[J]);
             break;
         case Throne: HasThrone=true; break;
+        case Draught: HasMark=true; break;
         case Ballast:
-            if(LastMask&(1<<I) && PriorRoll.IsValidIndex(I) && Current[I]==PriorRoll[I] && SubSlot!=I) Note(Id);
+            if(LastMask&(1<<I) && PriorRoll.IsValidIndex(I) && Current[I]==PriorRoll[I]) Note(Id);
             break;
         case ShadowBox: HasBox=true; break;
         case PrintClip: HasClip=true; break;
@@ -957,7 +943,7 @@ void FFloorHand::ScoreRelics(const TArray<FFloorDie>& Bag,int32 Hero,TConstArray
     }
     if(Hero==0){
         if(Cores){
-            Out.Block+=6*Cores;
+            Out.Block+=4*Cores;
             if(Out.Block>=4 && Noise>0) ++Out.Cleansed;
             Note(EmberCore);
         }
@@ -976,9 +962,17 @@ void FFloorHand::ScoreRelics(const TArray<FFloorDie>& Bag,int32 Hero,TConstArray
         for(const auto& Step:Steps) if(Step.Kind==Backdraft) Out.Attack+=(3*FireAttack+9)/10;
         if(HasThrone){
             if(HP<=45){++Out.Attack; ++Out.Block;}
-            Out.Attack+=3*Out.Block/2;
+            Out.Attack+=5*Out.Block/4;
             Out.Block=0;
             Note(Throne);
+        }
+    }else if(Hero==1){
+        if(HasMark && !PrevValues.IsEmpty()){
+            int32 Before=0;
+            const int32 Dead=Unscored(Bag,PrevSlots,PrevValues);
+            for(int32 I=0;I<PrevValues.Num();++I) if(!(Dead&(1<<I))) Before+=PrevValues[I];
+            // Climbing dice can leave a mark far above any later throw.
+            if(Before>Sum){Out.Attack+=FMath::Min(18,3*(Before-Sum)); Note(Draught);}
         }
     }else if(Hero==2){
         if(HasBox){
@@ -991,7 +985,8 @@ void FFloorHand::ScoreRelics(const TArray<FFloorDie>& Bag,int32 Hero,TConstArray
         }
         for(const auto& Step:Steps) if(Step.Kind==Cutter){
             const int32 SpecialSlot=Step.SpecialSlot;
-            if(Out.Shadow){Out.Shadow=0; Out.Attack+=2;}
+            Out.Attack+=Out.Shadow?12:6;
+            Out.Shadow=0;
             const int32 Converted=Out.Attack/2;
             Out.Pierce+=Converted;
             Out.Attack-=Converted;
