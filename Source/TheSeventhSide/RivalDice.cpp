@@ -53,8 +53,34 @@ constexpr FKit Elites[]={
 constexpr int32 FirstElite=FRivalDie::FirstLate+UE_ARRAY_COUNT(Late);
 static_assert(FirstElite+UE_ARRAY_COUNT(Elites)==FRivalDie::Rivals);
 
-const FKit* KitOf(int32 Rival,int32 Stage,bool bOld)
+// The first two layers as they stand now. A bag picked at random should run
+// dry on them. The rows above serve runs saved before that.
+constexpr FKit FirmBosses[]={
+    {3,5,164,TEXT("777888"),TEXT("888888"),EBeat::Toll,TEXT("999999")}, // 鸣钟人
+    {3,5,176,TEXT("777888"),TEXT("666777")}, // 逐日兽
+    {4,6,130,TEXT("777788"),TEXT("667777")}, // 天秤双生
+    {5,8,122,TEXT("556666"),TEXT("667777")}, // 收税官
+    {4,7,126,TEXT("777788"),TEXT("888888")}, // 抄命人
+    {4,7,136,TEXT("445678"),TEXT("888888"),EBeat::Rise} // 借时者
+};
+constexpr FKit FirmLate[][3]={
+    {{4,5,0,TEXT("233333"),TEXT("112222")},{4,5,0,TEXT("334444"),TEXT("122333")},{4,5,0,TEXT("444555"),TEXT("222333")}}, // 扫灰人
+    {{2,5,0,TEXT("555566"),TEXT("112233")},{2,5,0,TEXT("777777"),TEXT("122334")},{2,5,0,TEXT("888888"),TEXT("223344")}}  // 补网人
+};
+constexpr FKit FirmElite={2,5,86,TEXT("777888"),TEXT("223344")}; // 拴船人
+
+const FKit* FirmKit(int32 Rival,int32 Stage)
 {
+    if(Rival==FirstElite) return &FirmElite;
+    if(Rival>=FRivalDie::FirstLate && Rival<FRivalDie::FirstLate+int32(UE_ARRAY_COUNT(FirmLate)))
+        return &FirmLate[Rival-FRivalDie::FirstLate][FMath::Clamp(Stage,0,2)];
+    return Rival>=FRivalDie::FirstBoss && Rival<FRivalDie::FirstBoss+int32(UE_ARRAY_COUNT(FirmBosses))?
+        &FirmBosses[Rival-FRivalDie::FirstBoss]:nullptr;
+}
+
+const FKit* KitOf(int32 Rival,int32 Stage,bool bOld,bool bMild)
+{
+    if(!bOld && !bMild) if(const FKit* Kit=FirmKit(Rival,Stage)) return Kit;
     if(Rival>=FirstElite) return &Elites[Rival-FirstElite];
     if(Rival>=FRivalDie::FirstLate) return &Late[Rival-FRivalDie::FirstLate][FMath::Clamp(Stage,0,2)];
     return Rival>=FRivalDie::FirstBoss && !bOld?&Bosses[Rival-FRivalDie::FirstBoss]:nullptr;
@@ -70,21 +96,21 @@ FString StrikeAt(const FKit& Kit,int32 Round)
 }
 }
 
-int32 FRivalDie::CountFor(int32 Rival,int32 Layer,bool bOld)
+int32 FRivalDie::CountFor(int32 Rival,int32 Layer,bool bOld,bool bMild)
 {
-    const FKit* Kit=KitOf(Rival,0,bOld);
+    const FKit* Kit=KitOf(Rival,0,bOld,bMild);
     return Kit?Kit->Count:3+2*FMath::Clamp(Layer,1,3);
 }
 
-int32 FRivalDie::LifeOf(int32 Rival)
+int32 FRivalDie::LifeOf(int32 Rival,bool bMild)
 {
-    const FKit* Kit=KitOf(Rival,0,false);
+    const FKit* Kit=KitOf(Rival,0,false,bMild);
     return Kit?Kit->Life:0;
 }
 
 const TCHAR* FRivalDie::Habit(int32 Rival)
 {
-    const FKit* Kit=KitOf(Rival,0,false);
+    const FKit* Kit=KitOf(Rival,0,false,true);
     switch(Kit?Kit->Beat:EBeat::Steady){
     case EBeat::Toll: return TEXT("每逢第三轮，攻击点数大涨");
     case EBeat::Rise: return TEXT("攻击点数每轮 +1");
@@ -93,10 +119,10 @@ const TCHAR* FRivalDie::Habit(int32 Rival)
     }
 }
 
-FRivalDie FRivalDie::Get(int32 Rival,int32 Layer,int32 Stage,int32 Slot,int32 Round,bool bOld)
+FRivalDie FRivalDie::Get(int32 Rival,int32 Layer,int32 Stage,int32 Slot,int32 Round,bool bOld,bool bMild)
 {
     check(Rival>=0 && Rival<Rivals);
-    if(const FKit* Kit=KitOf(Rival,Stage,bOld)){
+    if(const FKit* Kit=KitOf(Rival,Stage,bOld,bMild)){
         const bool Guard=Slot>=Kit->Attacks;
         return {Guard?FString(Kit->Block):StrikeAt(*Kit,Round),Guard,LookOf(Rival,Guard)};
     }
@@ -128,6 +154,13 @@ FRivalDie FRivalDie::Get(int32 Rival,int32 Layer,int32 Stage,int32 Slot,int32 Ro
             {4,TEXT("668888"),TEXT("577779")},{4,TEXT("888888"),TEXT("777777")},{4,TEXT("888888"),TEXT("777779")}
         }
     };
+    // First layer only, for the four opponents that walk every layer.
+    static constexpr FPair Firm[4][3]={
+        {{3,TEXT("333444"),TEXT("112222")},{3,TEXT("566666"),TEXT("122233")},{3,TEXT("777777"),TEXT("222334")}},
+        {{3,TEXT("111666"),TEXT("111133")},{3,TEXT("555777"),TEXT("111333")},{3,TEXT("666777"),TEXT("111334")}},
+        {{3,TEXT("233445"),TEXT("111223")},{3,TEXT("556677"),TEXT("112233")},{3,TEXT("667778"),TEXT("122334")}},
+        {{3,TEXT("334466"),TEXT("111333")},{3,TEXT("556677"),TEXT("113333")},{3,TEXT("777777"),TEXT("113335")}}
+    };
     static constexpr FPair OldBosses[FirstLate-FirstBoss]={
         {3,TEXT("344556"),TEXT("223344")}, // 鸣钟人
         {3,TEXT("111666"),TEXT("111455")}, // 逐日兽
@@ -140,7 +173,8 @@ FRivalDie FRivalDie::Get(int32 Rival,int32 Layer,int32 Stage,int32 Slot,int32 Ro
         {4,TEXT("567899"),TEXT("567899")} // 空席之王
     };
     const int32 Zone=3*(FMath::Clamp(Layer,1,3)-1)+FMath::Clamp(Stage,0,2);
-    const FPair& Pair=Rival>=FirstBoss?OldBosses[Rival-FirstBoss]:Stage<0?Opening:Regular[Rival][Zone];
+    const FPair& Pair=Rival>=FirstBoss?OldBosses[Rival-FirstBoss]:Stage<0?Opening:
+        Zone<3 && !bOld && !bMild?Firm[Rival][Zone]:Regular[Rival][Zone];
     const bool Guard=Slot>=Pair.Attacks;
     return {FString(Guard?Pair.Block:Pair.Strike),Guard,LookOf(Rival,Guard)};
 }

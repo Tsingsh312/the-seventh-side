@@ -16,6 +16,10 @@ void AAfterHoursMode::Paint(int32 Slot,const FString& Numbers)
         Kind=Floor.Route.EnemyLook(Slot);
     }
     if(DressDie(Dice[Slot],Numbers,Kind,Glaze,Prints[Slot])) Prints[Slot]=Numbers;
+    // Keep the physics face index for rethrows and old saves, hide only the inlay.
+    const bool Blank=bFloor && !bRivalRack && Floor.Hand.Slots.IsValidIndex(Slot) &&
+        Floor.Route.Bag[Floor.Hand.Slots[Slot]].bCursedLocked;
+    for(int32 Section:{1,2}) if(Dice[Slot]->GetProcMeshSection(Section)) Dice[Slot]->SetMeshSectionVisible(Section,!Blank);
     if(Kind==101) UDiveWater::SetVariant(Dice[Slot],Floor.Route.Bag[Floor.Hand.Slots[Slot]].Liquid);
 }
 

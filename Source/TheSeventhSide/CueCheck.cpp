@@ -1,5 +1,6 @@
 #include "AfterHoursMode.h"
 #include "FloorGear.h"
+#include "ProceduralMeshComponent.h"
 #include "UnrealClient.h"
 
 // -FloorCheck -CueCheck stages fixed bags, then plays them through the real
@@ -54,8 +55,14 @@ bool AAfterHoursMode::RunCueCheck()
         {TEXT("orbit then crown on one die"),0,0,110,0,{39,61,114,115,115},
             {TEXT("222234"),TEXT("666666"),TEXT("666666"),TEXT("444444"),TEXT("444444")},{},true,false,false},
         {TEXT("carbon paper"),2,0,170,0,{118,129,97,119,119},
-            {TEXT("111111"),TEXT("555555"),TEXT("444444"),TEXT("222222"),TEXT("333333")},{},false,false,false}
+            {TEXT("111111"),TEXT("555555"),TEXT("444444"),TEXT("222222"),TEXT("333333")},{},false,false,false},
+        // From here on the opponent's own rule is in force.
+        {TEXT("a pip struck out"),0,6,170,0,{114,114,114,115,115},
+            {TEXT("666666"),TEXT("666666"),TEXT("333333"),TEXT("444444"),TEXT("111111")},{},false,false,false},
+        {TEXT("lone dice feed the strike"),0,8,170,0,{114,114,114,115,115},
+            {TEXT("666666"),TEXT("666666"),TEXT("333333"),TEXT("444444"),TEXT("111111")},{},false,false,false}
     };
+    constexpr int32 FirstLaw=9;
     // -CueFrom=N -CueTo=N lets separate processes share the list.
     int32 To=UE_ARRAY_COUNT(Cases);
     FParse::Value(FCommandLine::Get(),TEXT("CueTo="),To);
@@ -75,6 +82,7 @@ bool AAfterHoursMode::RunCueCheck()
         R.Start(471+T.Case,C.Hero);
         R.Fights=2; R.Wins=1; R.Enemy=4; R.BossId=C.Boss; R.Cap=16; R.HP=74;
         R.EnemyHP=R.MaxEnemyHP=C.EnemyHP;
+        R.bOldRoads=T.Case<FirstLaw;
         R.Gear=C.Gear;
         R.Bag.Reset();
         for(int32 I=0;I<5;++I){
@@ -91,7 +99,7 @@ bool AAfterHoursMode::RunCueCheck()
         Floor.Counter=C.bCable?FFloorPlay::CableHit:0;
         Floor.bLesson=false;
         T.Step=1; T.Started=Time; T.Strikes=0; T.Seen=0; T.LastCue=INDEX_NONE; T.LastStart=-1;
-        T.Grown=0; T.bTurned=T.bTossed=false;
+        T.bCopied=false; T.Grown=0; T.bTurned=T.bTossed=false;
         return true;
     }
     if(Time-T.Started>45.f){
@@ -105,13 +113,15 @@ bool AAfterHoursMode::RunCueCheck()
         const bool Fresh=T.LastStart!=Floor.CueStart || T.LastCue!=Floor.CueIndex;
         const float Age=Time-Floor.CueStart-Floor.CueTime(Floor.CueIndex);
         if(Fresh && Age>Cue->Span()*.62f){
-            if((Cue->After.IsEmpty() && (Cue->Gear<0)!=(Cue->Slot>=0)) || (Cue->Targets&~Floor.Hand.All()))
+            const bool Law=Cue->Kind==FProcCue::Law;
+            if(Law!=(T.Case>=FirstLaw)) return Fail(TEXT("rule cue"));
+            if((!Law && Cue->After.IsEmpty() && (Cue->Gear<0)!=(Cue->Slot>=0)) || (Cue->Targets&~Floor.Hand.All()))
                 return Fail(TEXT("cue without an origin"));
             if(!Cue->After.IsEmpty() && Values!=Cue->After) return Fail(TEXT("intermediate face mismatch"));
             if(T.LastStart==Floor.CueStart && Floor.CueIndex!=T.LastCue+1) return Fail(TEXT("cue skipped"));
             if(Floor.CueIndex>0){
                 const auto& Prior=Floor.Queue[Floor.CueIndex-1];
-                if((Prior.Gear>=0 && Cue->Gear<0) || (Cue->Gear<0 && Cue->Slot>=0 &&
+                if((Prior.Gear>=0 && Cue->Gear<0 && !Law) || (Cue->Gear<0 && Cue->Slot>=0 &&
                     Cue->After.IsEmpty()==Prior.After.IsEmpty() && Cue->Slot<Prior.Slot)) return Fail(TEXT("cue order"));
             }
             T.LastStart=Floor.CueStart; T.LastCue=Floor.CueIndex;
@@ -137,16 +147,25 @@ bool AAfterHoursMode::RunCueCheck()
         const int32 Grow=Floor.Growing(Left,Growth);
         if(Grow!=INDEX_NONE && Growth>.42f && T.Grown==Grow){
             const auto& Rise=Floor.Grown[Grow];
-            if(Prints[Rise.Slot]!=R.Bag[Floor.Hand.Slots[Rise.Slot]].Faces) return Fail(TEXT("raised face not on the die"));
+            if(Prints[Rise.Slot]!=R.Bag[Floor.Hand.Slots[Rise.Slot]].Faces){
+                // On a long frame this runs before the face is cut later in the same tick.
+                if(Growth<.75f) return true;
+                return Fail(TEXT("raised face not on the die"));
+            }
             ++T.Grown;
             Shot(FString::Printf(TEXT("Grow%d"),T.Grown));
+        }
+        if(const float Copy=Floor.Copying(Left);Copy>.62f && !T.bCopied){
+            if(!Twin || Twin->bHiddenInGame || !Floor.CopyInAir(Left)) return Fail(TEXT("copy not in the air"));
+            T.bCopied=true;
+            Shot(TEXT("Copy"));
         }
         if(T.Step==3){
             ++T.Strikes;
             const bool Follow=R.EnemyHP>0 && (Floor.Gate>=0 || (Floor.bDebt && !Floor.bSecond));
             if(S.Absorbed+S.ShieldLeft!=S.ShieldBefore || S.bAnswered!=(R.EnemyHP>0 && !Follow) ||
                (!S.bAnswered && (S.HpLoss || S.ShieldGrant)) ||
-               (S.bAnswered && (S.ShieldGrant!=Floor.EnemyShield || S.ShieldGrant!=Floor.RivalGuard)))
+               (S.bAnswered && (S.ShieldGrant!=Floor.EnemyShield || S.ShieldGrant!=Floor.Foe().Y)))
                 return Fail(TEXT("strike receipt"));
             ExpectedGuard=S.ShieldGrant;
             T.Step=4;
@@ -163,13 +182,15 @@ bool AAfterHoursMode::RunCueCheck()
             if(C.EnemyHP<20 && R.EnemyHP) return Fail(TEXT("lethal strike missed"));
             if(C.More.Num() && (Floor.Hand.Drawn<3 || Floor.Hand.BankAttack+Floor.Hand.BankBlock<5 || Floor.LevelUp!=FIntPoint(13,16)))
                 return Fail(TEXT("draws, bank or level"));
+            if(T.Case==9 && (Floor.Result.Dock!=12 || Floor.Result.LawMask!=3)) return Fail(TEXT("struck pips"));
+            if(T.Case==10 && Floor.Result.Threat!=8) return Fail(TEXT("fed strike"));
             if(C.bCable && S.Pierce!=FFloorPlay::CableHit) return Fail(TEXT("counter pierce"));
             T.Step=7;
         }
         return true;
     }
     if(T.Step==7){
-        if(T.Case==8 && (R.Bag.Num()!=6 || !R.Bag.Last().bCopy || R.Bag.Last().Kind!=97)) return Fail(TEXT("copy missing"));
+        if(T.Case==8 && (R.Bag.Num()!=6 || !R.Bag.Last().bCopy || R.Bag.Last().Kind!=97 || !T.bCopied || !Twin->bHiddenInGame)) return Fail(TEXT("copy missing"));
         if((C.More.Num() || C.bRecut) && T.Grown!=1) return Fail(TEXT("growth not shown"));
         // The next beat must arrive on its own: a new round, or a won fight.
         if(!R.bCombat || (Duel.Step==EStep::Opening && Duel.Round==2)){

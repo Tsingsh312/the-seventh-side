@@ -13,6 +13,7 @@ class ACameraActor;
 class UProceduralMeshComponent;
 class UAudioComponent;
 class USoundWaveProcedural;
+namespace DiceTable { struct FSet; }
 
 UCLASS()
 class THESEVENTHSIDE_API AAfterHoursMode : public AGameModeBase
@@ -96,19 +97,38 @@ private:
     // Five dice thrown for real in the practice room. Input waits for them.
     struct FTrialThrow {
         static constexpr int32 Count=5;
-        // Mask is in the air, Loose has yet to leave the hand, Fresh has
-        // landed and still has to be lifted from the felt into the row.
-        int32 Mask=0, Loose=0, Fresh=0;
+        // Mask is being thrown, Loose has yet to come to rest. The five then
+        // stay on the felt, showing the values in Laid.
+        int32 Mask=0, Loose=0, Hover=INDEX_NONE;
         int32 Side[Count]={INDEX_NONE,INDEX_NONE,INDEX_NONE,INDEX_NONE,INDEX_NONE};
-        TArray<int32> Before;
-        bool bFinal=false;
+        TArray<int32> Before, Laid;
+        FTransform Rest[Count];
+        FQuat Turn[Count];
+        float TurnAt[Count]={-1,-1,-1,-1,-1};
+        bool bFinal=false, bHand=false;
         float Start=0, Calm=0, Scored=-100;
     };
     FTrialThrow TrialThrow;
+    UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> TrialGlows;
+    uint8 TrialGlowModes[FTrialThrow::Count]={};
     void BeginTrial(int32 Mask,const TArray<int32>& Before,bool Final);
     void TickTrial();
+    void DressTrial(int32 Index);
+    void LayTrial();
+    void TossTrial(int32 Index,bool FromHand);
+    void ToggleTrial(int32 Index);
+    int32 TrialFromLeft(APlayerController* PC,int32 Index) const;
+    void SyncTrialGlows();
+    // A second die made from the first, in the mirror room or by carbon paper.
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> Twin;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> TwinFrame;
+    float TwinAge=-1;
+    void TickTwin();
+    void Reflect(float Before,float Age);
+    FVector OnScreen(double X,double Y,double Depth) const;
     float DeskCleared=-1;
-    int32 HeapUnderPointer() const;
+    int32 PointedDie(int32 Count) const;
+    int32 HeapUnderPointer() const {return bHeapShown?PointedDie(HeapOut):INDEX_NONE;}
     void VeilRack(bool Hide);
     int32 DisplayUnderPointer() const;
     UPROPERTY() TObjectPtr<class UPointLightComponent> Fire;
@@ -199,6 +219,7 @@ private:
     UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> CarvingTools;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> Curtain;
     UProceduralMeshComponent* RoomMesh();
+    UProceduralMeshComponent* RoomTool(const DiceTable::FSet& Set);
     bool BeginRoomAct(int32 Option);
     void TickRoomAct(APlayerController* PC,float Dt);
     void UpdateRoom(float Dt);
@@ -214,7 +235,8 @@ private:
         FVector Eye=FVector::ZeroVector;
         FQuat Rotation=FQuat::Identity;
         double Move=0, Degrees=0;
-        bool bTracking=false, bTurn=false, bVeil=false, bCut=false;
+        bool bTracking=false, bTurn=false, bVeil=false, bCut=false, bMirror=false, bTwin=false;
+        int32 Part=0;
     } DeskTest;
     // Seconds into the opening shot, or negative in play.
     float Opening=-1, SceneAt=0;
@@ -271,6 +293,7 @@ private:
         int32 Case=0, Step=0, Strikes=0, Seen=0, Total=0, Tries=0, LastCue=INDEX_NONE;
         float Started=0, LastStart=-1;
         int32 Grown=0;
+        bool bCopied=false;
         bool bTurned=false, bTossed=false;
     } CueTest;
     bool RunCueCheck();

@@ -19,9 +19,9 @@ namespace DiceTable
         FCombatPaint(UCanvas* In):C(In),L(In->SizeX,In->SizeY),Pen(In){}
         const Col Ink{.007f,.024f,.023f,.965f},Rim{.195f,.30f,.253f},Paper{1,.93f,.765f},
             Gold{1,.69f,.29f},Mist{.55f,.68f,.595f},Red{1,.241f,.154f},Ice{.33f,.70f,1};
-        // A die's rarity is only ever shown by the colour of its name.
+        // In a fight a die's rarity only colours its name.
         static Col Tier(int32 N){
-            static const Col Hues[]={{1,.93f,.765f},{.40f,.68f,1},{.74f,.52f,1},{1,.69f,.29f}};
+            static const Col Hues[]={{1,.93f,.765f},{.25f,.60f,1},{.70f,.38f,1},{1,.55f,.06f}};
             return Hues[FMath::Clamp(N,0,3)];
         }
         Vec Pt(Vec A) const {return {L.X+A.X*L.S,L.Y+(A.Y-450)*L.S};}
@@ -105,6 +105,28 @@ namespace DiceTable
             const Vec Gap(0,Fit*.72f);
             Label(Text.Left(Cut),At-Gap,Fit,Tint,Max,Align);
             Label(Text.Mid(Cut),At+Gap,Fit,Tint,Max,Align);
+        }
+        // One flat plate behind a name. Its colour is the rarity, nothing else
+        // says so. Used where dice are weighed up, never during a fight.
+        struct FPlate { Col Fill,Rim,Name; };
+        static const FPlate& PlateOf(int32 N){
+            static const FPlate Plates[]={
+                {{.045f,.047f,.043f},{.17f,.165f,.14f},{1,.93f,.765f}},
+                {{.012f,.090f,.30f},{.055f,.24f,.62f},{.93f,.97f,1}},
+                {{.115f,.030f,.29f},{.31f,.11f,.62f},{.98f,.94f,1}},
+                {{.70f,.33f,.045f},{.95f,.56f,.16f},{.045f,.016f,.002f}}};
+            return Plates[FMath::Clamp(N,0,3)];
+        }
+        static Col Faded(Col Tint,float Alpha){Tint.A*=Alpha;return Tint;}
+        void DieName(const FString& Name,int32 N,Vec At,float Size,float Max,float Alpha=1.f) {
+            if(Alpha<=0.f) return;
+            const auto& Look=PlateOf(N);
+            const float Pad=Size*1.1f, Span=float(Pen.Width(Name,Size*L.S)/L.S)+Pad;
+            Size*=FMath::Min(1.f,Max/FMath::Max(1.f,Span));
+            const float Wide=FMath::Min(Max,Span), High=Size*1.42f;
+            Bar(At,Wide+2.4f,High+2.4f,Faded(Look.Rim,Alpha),Size*.24f);
+            Bar(At,Wide,High,Faded(Look.Fill,Alpha),Size*.2f);
+            Label(Name,At,Size,Faded(Look.Name,Alpha),Wide-Size*.5f);
         }
         void Number(int32 N,Vec P,float Size,Col Tint) {Label(FString::FromInt(N),P,Size,Tint);}
         void Ring(Vec At,float Radius,float Fraction,Col Tint,float Width=2) const {

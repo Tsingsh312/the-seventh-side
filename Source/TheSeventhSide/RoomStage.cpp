@@ -271,7 +271,19 @@ bool AAfterHoursMode::BeginRoomAct(int32 Option)
     const EDesk Page=Floor.Screen();
     if(Page==EDesk::Lounge && R.FindOption(E::Rest)==Option) A.Kind=ActType::Rest;
     else if(Floor.AtCounter() && R.FindOption(E::RerollShop)==Option) A.Kind=ActType::Veil;
-    else if(Page==EDesk::Pile && (R.FindOption(E::Remove)>=0 || R.PendingRemoval()>=0)){
+    else if(Page==EDesk::Pile && R.FindOption(E::Copy)>=0){
+        int32 Which=Floor.PickedBag();
+        if(R.OptionForBag(Which)!=Option){
+            Which=INDEX_NONE;
+            for(int32 J=0;J<R.Bag.Num();++J) if(R.OptionForBag(J)==Option){Which=J;break;}
+        }
+        if(Which<0) return false; // Another way out of the room.
+        Picked.Pick=Which;
+        A.Subject=Which;
+        A.Count=1;
+        A.Pieces[0].Die=R.Bag[Which];
+        A.Kind=ActType::Copy;
+    }else if(Page==EDesk::Pile && (R.FindOption(E::Remove)>=0 || R.PendingRemoval()>=0)){
         // FloorCheck also uses Choose directly, without first clicking a model.
         int32 Which=Floor.PickedBag();
         if(R.OptionForBag(Which)!=Option){
@@ -334,7 +346,7 @@ void AAfterHoursMode::TickRoomAct(APlayerController* PC,float Dt)
             }
             A.Pieces[J].From=DisplayDice[J]->GetComponentTransform();
         }
-        if(A.Kind==ActType::Toss){
+        if(A.Kind==ActType::Toss || A.Kind==ActType::Copy){
             if(Heap.IsValidIndex(A.Subject)) Heap[A.Subject]->SetHiddenInGame(true);
             for(auto& Glow:HeapGlows) Glow->SetHiddenInGame(true);
         }
@@ -363,6 +375,7 @@ void AAfterHoursMode::TickRoomAct(APlayerController* PC,float Dt)
         if(Before<1.17f && T>=1.17f) Chime(116,.19f);
         if(Before<1.32f && T>=1.32f) Chime(86,.15f);
     }else if(A.Kind==ActType::Veil) Drape(A.Age);
+    else if(A.Kind==ActType::Copy) Reflect(Before,A.Age);
     else if(A.Kind==ActType::Cut){
         for(int32 J=0;J<A.Count;++J){
             const float Offset=J*A.CutSpan;
@@ -398,6 +411,8 @@ void AAfterHoursMode::TickRoomAct(APlayerController* PC,float Dt)
     if(A.Age<A.Duration()) return;
     if(Curtain) Curtain->SetHiddenInGame(true);
     for(auto& Tool:CarvingTools) Tool->SetHiddenInGame(true);
+    if(Twin) Twin->SetHiddenInGame(true);
+    if(TwinFrame) TwinFrame->SetHiddenInGame(true);
     if(A.Kind!=ActType::Cut || !A.Exits.IsEmpty()) for(auto& Mesh:DisplayDice) Mesh->SetHiddenInGame(true);
     if(A.Kind==ActType::Rest) for(const auto& Lamp:SceneLamps) Lamp.Light->SetIntensity(Lamp.Candela);
     R.Destinations=MoveTemp(A.Exits);
@@ -408,22 +423,25 @@ void AAfterHoursMode::TickRoomAct(APlayerController* PC,float Dt)
     SyncHeap();
 }
 
+UProceduralMeshComponent* AAfterHoursMode::RoomTool(const FSet& Set)
+{
+    auto* Mesh=RoomMesh();
+    int32 Section=0;
+    for(const auto& Entry:Set.Parts[0].Skin){
+        const auto& Skin=Entry.Value;
+        Mesh->CreateMeshSection_LinearColor(Section,Skin.V,Skin.Triangles,Skin.N,Skin.UV,{},Skin.Tangents,false);
+        Mesh->SetMaterial(Section++,DieFinish(*Entry.Key,false));
+    }
+    return Mesh;
+}
+
 // Tools are built in die-local centimetres. X runs along the edge, Y down
 // the face and Z out of the cut. Both dice use this same set, sequentially.
 void AAfterHoursMode::Engrave(int32 Index,float Before,float Age)
 {
     using namespace RoomMotion;
     if(CarvingTools.IsEmpty()){
-        auto AddTool=[&](const FSet& Set){
-            auto* Mesh=RoomMesh();
-            int32 Section=0;
-            for(const auto& Entry:Set.Parts[0].Skin){
-                const auto& Skin=Entry.Value;
-                Mesh->CreateMeshSection_LinearColor(Section,Skin.V,Skin.Triangles,Skin.N,Skin.UV,{},Skin.Tangents,false);
-                Mesh->SetMaterial(Section++,DieFinish(*Entry.Key,false));
-            }
-            CarvingTools.Add(Mesh);
-        };
+        auto AddTool=[&](const FSet& Set){CarvingTools.Add(RoomTool(Set));};
         FSet Knife,Brush;
         Knife.On(TEXT("SetSteel")).Taper(TArray<FVector>{{0,0,.02},{.23,0,.07},{.94,0,.20}},.014,.092);
         Knife.On(TEXT("SetBronze")).Box({.95,0,.20},{.19,.28,.29},FRotator(10,0,0));

@@ -86,6 +86,14 @@ void AAfterHoursMode::DeskCheck(APlayerController* PC)
             if(!CarvingTools.Num() || CarvingTools[0]->bHiddenInGame){Fail(TEXT("missing blade"));return;}
             Shot(TEXT("Knife"));D.bCut=true;
         }
+        if(Act.Kind==K::Copy && !D.bMirror && Act.Age>.74f){
+            if(!Twin || Twin->bHiddenInGame || !TwinFrame || TwinFrame->bHiddenInGame){Fail(TEXT("missing reflection"));return;}
+            Shot(TEXT("Mirror"));D.bMirror=true;
+        }
+        if(Act.Kind==K::Copy && !D.bTwin && Act.Age>1.44f){
+            if(Twin->bHiddenInGame || DisplayDice[0]->bHiddenInGame){Fail(TEXT("two dice expected"));return;}
+            Shot(TEXT("Twin"));D.bTwin=true;
+        }
         if((Act.Age>=Act.Commit())!=Act.bDone || D.Commits!=D.Expected-int32(!Act.bDone)){
             Fail(TEXT("wrong commit frame"));return;
         }
@@ -135,6 +143,13 @@ void AAfterHoursMode::DeskCheck(APlayerController* PC)
         R.Bag[2].Faces=TEXT("123466");
         R.Bag[2].bArtisanModified=true;
         R.Gold=400;
+        // -DeskPart=1 stops before the mirror room and 2 starts there, so two
+        // processes can share the walk.
+        FParse::Value(FCommandLine::Get(),TEXT("DeskPart="),D.Part);
+        if(D.Part==2){
+            D.One=2;
+            Open(Room::Copier);Jump(27,.5f);break;
+        }
         Open(Room::Recycle);
         Next(.55f);
         break;
@@ -385,12 +400,19 @@ void AAfterHoursMode::DeskCheck(APlayerController* PC)
         if(!R.IsMap() || R.Bag[D.One].Faces!=TEXT("123667") || !R.Bag[D.One].bArtisanModified){
             Fail(TEXT("artisan sorted result"));return;
         }
+        if(D.Part==1){Jump(47);break;}
         Open(Room::Copier);Jump(27,.5f);break;
-    case 27:{
-        const int32 Before=R.Bag.Num();
+    case 27:
+        if(!bHeapShown || !bHeapStill) return;
+        D.Count=R.Bag.Num();
         FloorAction(A::DeskPick,D.One);
-        FloorAction(A::DeskConfirm);
-        if(R.Bag.Num()!=Before+1 || R.Bag.Last().Faces!=R.Bag[D.One].Faces || !R.Bag.Last().bArtisanModified){
+        Jump(126,.6f);break;
+    case 126:
+        if(!Press(A::DeskConfirm) || R.Bag.Num()!=D.Count){Fail(TEXT("early copy"));return;}
+        Expect(K::Copy,127);break;
+    case 127:{
+        if(!Twin->bHiddenInGame || !TwinFrame->bHiddenInGame){Fail(TEXT("mirror left behind"));return;}
+        if(!R.IsMap() || R.Bag.Num()!=D.Count+1 || R.Bag.Last().Faces!=R.Bag[D.One].Faces || !R.Bag.Last().bArtisanModified){
             Fail(TEXT("copied die"));return;
         }
         // The bridge starts a second, independent cut before returning to the map.
@@ -450,8 +472,17 @@ void AAfterHoursMode::DeskCheck(APlayerController* PC)
         if(TrialThrow.Mask || Time<TrialThrow.Scored+1.9f) return;
         if(Floor.Screen()!=EDesk::Trial){Fail(TEXT("trial result skipped"));return;}
         if(R.FindOption(E::Retry)>=0){
-            const int32 Keep=R.OptionFor(E::Keep,1,0);
-            if(!Press(A::Choose,Keep) || !R.TrialHeld(1)){Fail(TEXT("hold trial die"));return;}
+            // Click the die on the felt: keep, let go, keep again.
+            for(int32 I=0;I<3;++I){
+                FVector2D Pt;
+                PC->ProjectWorldLocationToScreen(Heap[1]->GetComponentLocation(),Pt);
+                Pointer=Pt;
+                if(PointedDie(5)!=1){Fail(TEXT("trial die not under the pointer"));return;}
+                DeskPress();
+                if(R.TrialHeld(1)!=(I!=1)){Fail(TEXT("hold trial die"));return;}
+            }
+            Pointer=FVector2D(4,4);
+            D.Eye=Heap[1]->GetComponentLocation();
         }
         Next(.4f); break;
     case 32: Shot(TEXT("Trial")); Next(.3f); break;
@@ -462,8 +493,25 @@ void AAfterHoursMode::DeskCheck(APlayerController* PC)
         Next(.4f); break;
     case 34:
         if(TrialThrow.Mask || Time<TrialThrow.Scored+1.9f) return;
+        if(R.TrialHeld(1) && !Heap[1]->GetComponentLocation().Equals(D.Eye,.001)){Fail(TEXT("kept die moved"));return;}
+        for(int32 I=0;I<5;++I){
+            // What lies on the felt is what scores.
+            double Flat=0;
+            const int32 Side=Up(Heap[I]->GetComponentQuat(),Flat)-1;
+            if(Heap[I]->bHiddenInGame || Flat<.99 || R.TrialDie(I).Faces[Side]-'0'!=R.TrialValues()[I]){Fail(TEXT("trial die shows another value"));return;}
+        }
         if(Floor.Screen()!=EDesk::Trial || R.TrialValues()[1]!=D.Had || R.FindOption(E::Retry)>=0){Fail(TEXT("trial landing"));return;}
-        Shot(TEXT("TrialEnd")); Jump(125,.3f); break;
+        Shot(TEXT("TrialEnd")); Jump(128,.3f); break;
+    case 128:
+        TrialThrow.Laid.Reset(); // What a resumed run finds: a score and no dice.
+        Jump(129,.2f); break;
+    case 129:
+        for(int32 I=0;I<5;++I){
+            double Flat=0;
+            const int32 Side=Up(Heap[I]->GetComponentQuat(),Flat)-1;
+            if(Heap[I]->bHiddenInGame || Flat<.99 || R.TrialDie(I).Faces[Side]-'0'!=R.TrialValues()[I]){Fail(TEXT("resumed trial dice"));return;}
+        }
+        Jump(125,.1f); break;
     case 125:
         if(R.FindOption(E::Take)>=0 && (!Press(A::DeskConfirm) || R.Bag.Num()!=D.Count+1)){Fail(TEXT("trial prize"));return;}
         Jump(35,.2f); break;
@@ -481,7 +529,7 @@ void AAfterHoursMode::DeskCheck(APlayerController* PC)
         FloorAction(A::GearPage,1); Next(.3f); break;
     case 47:
         UE_LOG(LogTemp,Display,TEXT("DESK: max step %.3f cm %.3f deg; commits=%d"),D.Move,D.Degrees,D.Commits);
-        if(!D.bTurn || !D.bVeil || !D.bCut || D.Commits!=9){Fail(TEXT("incomplete room coverage"));return;}
+        if((D.Part!=2 && (!D.bTurn || !D.bVeil)) || !D.bCut || (D.Part!=1 && (!D.bMirror || !D.bTwin)) || D.Commits!=(D.Part==1?7:D.Part==2?3:10)){Fail(TEXT("incomplete room coverage"));return;}
         UE_LOG(LogTemp,Display,TEXT("DESK: check passed bag=%d"),R.Bag.Num());
         FPlatformMisc::RequestExit(false);
         Next(9.f);

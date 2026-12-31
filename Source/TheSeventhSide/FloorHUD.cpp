@@ -120,7 +120,9 @@ void AAfterHoursHUD::DrawFloor(AAfterHoursMode& G)
         Binding(TEXT("存档 / 读档"),TEXT("F5  /  F9"),555);
         if(R.bCombat){
             B.Label(R.EnemyName(),{-441,715},17,Muted,126,0);
-            if(!R.bOldCast) B.Label(FRivalDie::Habit(R.Rival()),{76,715},16,Gold,350,0);
+            const auto Law=F.Law();
+            if(Law!=ERivalLaw::None) B.Label(RivalLaw(Law).Rule,{76,715},16,Gold,350,0);
+            else if(!R.bOldCast) B.Label(FRivalDie::Habit(R.Rival()),{76,715},16,Gold,350,0);
             // Identical dice share one print with a count, attack before guard.
             struct FPrint { FString Print; bool bGuard; int32 Count; };
             TArray<FPrint> Prints;

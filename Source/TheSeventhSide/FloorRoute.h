@@ -20,6 +20,13 @@ namespace DiceTable
         bool bShopRolled=false, bLegacyMap=false, bFewShops=false;
         // Set until the next layer by a save older than the late opponents.
         bool bOldCast=false;
+        // Same for one older than the random roads.
+        bool bOldRoads=false;
+        // Layers cleared so far, now or in earlier runs: by this hero for the
+        // hero's own dice, by anyone for the shared ones. Three opens them all.
+        int32 Opened=3, Shared=3;
+        // Dice that would join if this layer were cleared for the first time.
+        int32 Awaiting() const;
         // Round of the current fight, one-based. Zero before the first deal.
         int32 Turn=0;
         bool bLegacyRound=false; // Preserve a pre-v4 combat hand until the next deal.
@@ -29,7 +36,7 @@ namespace DiceTable
         FString Title, Note;
         TArray<FString> Options;
 
-        void Start(int32 Seed,int32 ChosenHero=0,int32 Level=0,int32 StartLayer=1,bool Legacy=false,bool FewShops=false,bool OldCast=false);
+        void Start(int32 Seed,int32 ChosenHero=0,int32 Level=0,int32 StartLayer=1,bool Legacy=false,bool FewShops=false,bool OldCast=false,bool OldRoads=false);
         void Choose(int32 Index);
         void FinishCombat();
         static const TCHAR* AreaName(int32 Area);
@@ -88,6 +95,7 @@ namespace DiceTable
         // The dice on the table decide. Same rules as the drawn result.
         void LandTrial(const TArray<int32>& Values,bool bFinal);
         bool InShopRoom() const {return InShop();}
+        int32 HeldMask() const {return HoldMask;}
         bool TrialHeld(int32 Slot) const {return (HoldMask&(1<<Slot))!=0;}
         FString TrialRival(int32 OptionIndex) const;
         FFloorDie TrialDie(int32 Slot) const {return FFloorDie(Slot<3?0:TrialKind);}
@@ -121,8 +129,12 @@ namespace DiceTable
             TArray<int32> Next;
         };
         TArray<FMapNode> Map;
+        // Two maps with the same stamp are the same map.
+        int32 MapStamp() const {return int32(uint32(RunSeed)*31u+uint32(Layer));}
         TArray<int32> Trail, Destinations;
         int32 Entrance=INDEX_NONE, Current=INDEX_NONE;
+        bool AtEntrance() const {return Layer>1 && Current==Entrance && Destinations.Contains(Entrance);}
+        bool CanReturn() const {return !RoomChoices.IsEmpty();}
         bool IsMap() const {return !Destinations.IsEmpty();}
         bool CanReach(int32 From,int32 To) const;
         ERoom VisibleRoom(int32 Id) const;
@@ -138,7 +150,7 @@ namespace DiceTable
         TArray<FChoice> Choices;
         TArray<TBitArray<>> Reachable;
         FRandomStream Loot, GearRoll;
-        int32 RunSeed=0;
+        int32 RunSeed=0, Unveiled=0;
         int32 EventCount=0;
         bool bEventGear=false;
         int32 Defeated=0;
@@ -148,7 +160,15 @@ namespace DiceTable
         int32 TrialKind=0, HoldMask=0;
 
         void Menu(const FString& Heading, const FString& Message);
-        void BeginLayer();
+        void BeginLayer(bool Preview=false);
+        bool bRoomPaid=false;
+        FString RoomTitle,RoomNote;
+        TArray<FString> RoomOptions;
+        TArray<FChoice> RoomChoices;
+        void SwapRoom(){
+            Swap(Title,RoomTitle); Swap(Note,RoomNote);
+            Swap(Options,RoomOptions); Swap(Choices,RoomChoices);
+        }
         void StockShop();
         void Shop();
         void GainDie(const FFloorDie& Die);
@@ -158,6 +178,9 @@ namespace DiceTable
         void Offer(int32 Kind);
         void OfferRandom(bool bNewOnly, int32 Exclude=0);
         void MakeMap(int32 Seed);
+        void LayRoads(FRandomStream& Layout);
+        void OldRoads(FRandomStream& Layout);
+        void CastRooms(FRandomStream& Layout);
         void Enter(int32 Id);
         void ShowMap(const FString& Result);
         int32 DrawGear(int32 Exclude=INDEX_NONE);

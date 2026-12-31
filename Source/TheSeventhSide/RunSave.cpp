@@ -134,8 +134,16 @@ namespace RunFile
         // and the old boss prints until the layer ends.
         bool OldCast=IO.Reading || R.bOldCast;
         if(!IO.Reading || IO.Root->HasField(TEXT("OldCast"))) RUN_FIELD(OldCast);
+        bool OldRoads=IO.Reading || R.bOldRoads;
+        if(!IO.Reading || IO.Root->HasField(TEXT("OldRoads"))) RUN_FIELD(OldRoads);
         if(!IO.Good || !FMath::IsWithinInclusive(Layer,1,3) || !FMath::IsWithinInclusive(Difficulty,0,3)) return false;
-        if(IO.Reading) R.Start(F.Seed,F.Hero,Difficulty,Layer,Legacy,FewShops,OldCast);
+        if(IO.Reading) R.Start(F.Seed,F.Hero,Difficulty,Layer,Legacy,FewShops,OldCast,OldRoads);
+        // Runs begun with every die in the pool keep it.
+        for(int32* Depth:{&R.Opened,&R.Shared}){
+            const TCHAR* Key=Depth==&R.Opened?TEXT("R.Opened"):TEXT("R.Shared");
+            if(!IO.Reading || IO.Root->HasField(Key)) IO.Field(Key,*Depth);
+            if(!IO.Good || !FMath::IsWithinInclusive(*Depth,0,3)) return false;
+        }
         if(Schema>=2){
             RUN_FIELD(R.Gold); RUN_FIELD(R.PaidRemovals); RUN_FIELD(R.PriorFights); RUN_FIELD(R.Marks);
             RUN_FIELD(R.ShopDice); RUN_FIELD(R.ShopGear); RUN_FIELD(R.ShopSold); RUN_FIELD(R.bShopRolled);
@@ -178,6 +186,10 @@ namespace RunFile
         RUN_FIELD(R.bEventGear); RUN_FIELD(R.Defeated); RUN_FIELD(R.Removed);
         RUN_FIELD(R.WorkLeft); RUN_FIELD(R.Selected); RUN_FIELD(R.TradeIndex); RUN_FIELD(R.LockerKind);
         RUN_FIELD(R.TrialDice); RUN_FIELD(R.TrialKind); RUN_FIELD(R.HoldMask);
+        if(!IO.Reading || IO.Root->HasField(TEXT("R.bRoomPaid"))) RUN_FIELD(R.bRoomPaid);
+        // The map can be rebuilt. Persist the actual choices left at the table.
+        const bool StoreRoom=!IO.Reading && R.CanReturn();
+        if(StoreRoom) R.SwapRoom();
         RUN_FIELD(R.Title); RUN_FIELD(R.Note); RUN_FIELD(R.Options);
         int32 WorkType=int32(R.Work);
         TArray<int32> Kinds,Actions;
@@ -189,6 +201,8 @@ namespace RunFile
                 Cursed.Add(Die.bCursedLocked);Crafted.Add(Die.bArtisanModified);Liquid.Add(Die.Liquid);Copied.Add(Die.bCopy);}
             for(const auto& C:R.Choices) Actions.Append({int32(C.Action),C.A,C.B});
         }
+        const int32 Listed=R.Options.Num();
+        if(StoreRoom) R.SwapRoom();
         RUN_FIELD(WorkType); RUN_FIELD(Kinds); RUN_FIELD(Prints); RUN_FIELD(Actions);
         if(Schema>=2){
             IO.Field(TEXT("is_cursed_locked"),Cursed);
@@ -202,7 +216,7 @@ namespace RunFile
         }
         if(!IO.Good || WorkType<0 || WorkType>int32(FFloorRoute::EWork::Artisan) ||
            Prints.Num()!=Kinds.Num() || Kinds.Num()<FFloorRoute::MinBag || Kinds.Num()>64 ||
-           Actions.Num()!=3*R.Options.Num()) return false;
+           Actions.Num()!=3*Listed) return false;
         if(IO.Reading){
             R.Work=FFloorRoute::EWork(WorkType);
             R.Bag.Reset();
@@ -334,12 +348,17 @@ namespace RunFile
             if(!R.Map.IsValidIndex(R.Trail[I]) || (I && !R.Map[R.Trail[I-1]].Next.Contains(R.Trail[I]))) return false;
             Fights+=R.Map[R.Trail[I]].Rival!=INDEX_NONE;
         }
+        const bool Arrival=R.Layer>1 && R.Trail.Num()==1 && R.Destinations.Num()==1 && R.Destinations[0]==R.Entrance;
+        if(Arrival) --Fights;
         if(Fights!=R.Fights) return false;
         R.Nodes=R.Trail.Num();
         R.Current=R.Trail.Last();
         const auto& Node=R.Map[R.Current];
         R.Stage=Node.Zone;
-        if((R.IsMap() && (R.bCombat || R.Destinations!=Node.Next)) || R.bCombat!=R.Choices.IsEmpty()) return false;
+        const bool Revisit=R.IsMap() && R.FindOption(FFloorRoute::EAction::Next)<0;
+        const auto& Expected=Node.Next;
+
+        if((R.IsMap() && (R.bCombat || (!Arrival && R.Destinations!=Expected))) || R.bCombat!=R.Choices.IsEmpty()) return false;
         if(Node.Type==FFloorRoute::ERoom::Shop && R.ShopGear<0) return false;
         using A=FFloorRoute::EAction;
         for(const auto& Choice:R.Choices){
@@ -365,7 +384,7 @@ namespace RunFile
                 case A::Rest: if(I!=8 && I!=14) return false; break;
                 case A::Back:
                     if(I<0 || I>3 || (I==2 && !R.InShop()) ||
-                       (I==3 && (Node.Type!=FFloorRoute::ERoom::Rest || R.Work!=FFloorRoute::EWork::Rest))) return false;
+                       (I==3 && (Node.Type!=FFloorRoute::ERoom::Rest || (R.Work!=FFloorRoute::EWork::Rest && R.Work!=FFloorRoute::EWork::Artisan)))) return false;
                     break;
                 case A::Upgrade: if(I<0 || I>int32(FFloorRoute::EWork::Artisan)) return false; break;
                 case A::PickDie: case A::Remove: case A::ConfirmRemove:
@@ -385,6 +404,12 @@ namespace RunFile
                 case A::Retry: if(!Pips(R.TrialDice) || (R.HoldMask&~31)) return false; break;
                 default: break;
             }
+        }
+        if(Revisit){
+            if(!R.bRoomPaid || Node.Type==FFloorRoute::ERoom::Boss ||
+               (R.FindOption(A::Skip)<0 && R.FindOption(A::FinishTrial)<0) || R.FindOption(A::Next)>=0) return false;
+            R.SwapRoom();
+            R.ShowMap(TEXT(""));
         }
         if(F.Page<0) return false;
         // Older checkpoints paged long text lists that now fit on one table.

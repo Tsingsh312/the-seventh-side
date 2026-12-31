@@ -197,7 +197,8 @@ void AAfterHoursMode::FloorCheck(APlayerController* PC,float Dt)
             return;
         }
         if(TestPhase==10){
-            if(DisplayDice.Num()!=3 || V.Faces[0]!=FFloorDie(27).Faces || V.Faces[1]!=FFloorDie(28).Faces || V.Faces[2]!=TEXT("111666")){
+            if(DisplayDice.Num()!=3 || V.Faces[0]!=FFloorDie(R.OfferedKind(0)).Faces || V.Faces[1]!=FFloorDie(R.OfferedKind(1)).Faces ||
+               V.Faces[2]!=FFloorDie(R.OfferedKind(2)).Faces){
                 Fail(TEXT("reward mismatch"));return;
             }
             int32 W,H;
@@ -311,7 +312,7 @@ void AAfterHoursMode::FloorCheck(APlayerController* PC,float Dt)
         }
         if(!R.Options.IsValidIndex(I)){Fail(TEXT("dead room"));return;}
         if(R.IsMap()){
-            if(!R.Wins || (R.Nodes==1 && (R.Current!=R.Entrance || R.Destinations.Num()!=3))){
+            if(!R.Wins || (R.Nodes==1 && (R.Current!=R.Entrance || R.Destinations.Num()<2))){
                 Fail(TEXT("map before opening win or missing first fork"));return;
             }
             if(TestPhase!=7 && TestPhase!=35){

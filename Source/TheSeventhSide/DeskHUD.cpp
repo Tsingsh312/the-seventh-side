@@ -55,6 +55,18 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
                     B.Mark(I::Halo,At,276,Gold.CopyWithNewOpacity(.31f*FMath::Sin(PI*T)));
                 }
             }
+        }else if(Act.Kind==Kind::Copy){
+            const bool Landed=Act.Age>=Act.MirrorLand;
+            if(Act.Age>=Act.MirrorAt){
+                B.Burst({0,405},Paper,(Act.Age-Act.MirrorAt)/.42f,150);
+                const float T=Act.Age-Act.MirrorAt;
+                const auto& Die=Act.Pieces[0].Die;
+                B.FloatingLabel(Die.Name()+TEXT("  +1"),{0,640},30,B.Tier(FFloorDie::TierOf(Die.Kind)).CopyWithNewOpacity(
+                    FMath::SmoothStep(.10f,.34f,T)*(1.f-FMath::SmoothStep(1.16f,1.38f,T))),500);
+            }
+            B.FloatingMark(I::Die,{349,45},Landed?28:25,Landed?Gold:Paper);
+            B.FloatingLabel(FString::FromInt(R.Bag.Num()-int32(Act.bDone && !Landed)),{369,45},20,Landed?Gold:Paper,40,0);
+            if(Landed) B.Burst({349,45},Gold,(Act.Age-Act.MirrorLand)/.32f,58);
         }else if(Act.Kind==Kind::Toss && Room.Bin.IsNearlyZero() && !G.DisplayDice.IsEmpty()){
             const P At=B.Local(P(Project(G.DisplayDice[0]->GetComponentLocation())));
             B.Mark(I::Halo,At,380,Shadow.CopyWithNewOpacity(FMath::Sin(PI*FMath::SmoothStep(.4f,1.1f,Act.Age))));
@@ -64,6 +76,10 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
     const float Fade=Room.bInside && !F.bBag?Room.Labels:1.f;
     auto NameColor=[&](const FFloorDie& Die,float Opacity=1.f){
         return B.Tier(FFloorDie::TierOf(Die.Kind)).CopyWithNewOpacity(Opacity);
+    };
+    auto Named=[&](const FFloorDie& Die,P At,float Size,float Max,float Opacity=1.f,float Glow=0.f){
+        if(Die.bCursedLocked) B.FloatingLabel(Die.Name(),At,Size,B.Red.CopyWithNewOpacity(Opacity),Max,.5f,Glow);
+        else B.DieName(Die.Name(),FFloorDie::TierOf(Die.Kind),At,Size,Max,Opacity);
     };
     auto Hit=[&](P At,float W,float H,A Command,int32 Arg=0){
         const FFloorHit Item{B.Pt(At),P(W,H)*(.5*B.L.S),Command,Arg};
@@ -90,7 +106,7 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
         for(int32 J=0;J<Print.Len();++J) B.Face(Print[J]-'0',At+P((J-2.5)*(Size+6),0),Size,Tint);
     };
     auto State=[&](const FFloorDie& Die,P At){
-        if(Die.bCursedLocked) B.FloatingLabel(TEXT("诅咒锁定"),At,17,B.Red,260);
+        if(Die.bCursedLocked) B.FloatingLabel(TEXT("空白诅咒骰"),At,17,B.Red,260);
         else if(Die.bArtisanModified) B.FloatingLabel(TEXT("已重刻"),At,17,Mist,260);
     };
 
@@ -98,11 +114,11 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
     const bool Shop=Screen==EDesk::Offer && F.AtCounter();
     const bool Lounge=Screen==EDesk::Lounge;
     const bool Carve=Screen==EDesk::Carve;
-    B.Mark(I::Halo,{0,48},560,Shadow.CopyWithNewOpacity(.72f*Fade));
+    B.Mark(I::Halo,{0,Screen==EDesk::Trial?62.:48.},Screen==EDesk::Trial?700:560,Shadow.CopyWithNewOpacity(.72f*Fade));
     const FString Title=Bag?FString::Printf(TEXT("骰袋    %d 颗"),R.Bag.Num()):Carve?FString(TEXT("重刻")):R.Title;
     const FString Note=Bag || Lounge?FString():F.Trophy()?FString(TEXT("纪念骰 · 下局第二战可选")):
-        Screen==EDesk::Trial?FString(TEXT("满 30 分过关")):R.Note;
-    B.FloatingLabel(Title,{0,Note.IsEmpty()?50.:38.},33,Paper.CopyWithNewOpacity(Fade),476);
+        Screen==EDesk::Trial?(G.TrialThrow.Mask?FString(TEXT("满 30 分过关")):FString()):R.Note;
+    B.FloatingLabel(Title,{0,Note.IsEmpty() && Screen!=EDesk::Trial?50.:38.},33,Paper.CopyWithNewOpacity(Fade),476);
     if(!Note.IsEmpty()) B.FloatingLabel(Note,{0,77},18,Gold.CopyWithNewOpacity(Fade),560);
     B.FloatingMark(I::Heart,{-490,45},24,B.Red);
     B.FloatingLabel(FString::Printf(TEXT("%d / 90"),R.HP),{-468,45},19,Paper,96,0);
@@ -121,7 +137,7 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
                 if(J==3 && R.ShopGear>=0) GearArt::DrawItem(B,At,92*Fade,R.ShopGear);
                 if(J<3 && R.ShopDice.IsValidIndex(J)){
                     const FFloorDie Die(R.ShopDice[J]);
-                    B.FloatingLabel(Die.Name(),At+P(0,110),24,NameColor(Die,Fade),222);
+                    B.DieName(Die.Name(),FFloorDie::TierOf(Die.Kind),At+P(0,110),24,222,Fade);
                 }
             }
         }
@@ -157,8 +173,8 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
                 B.FloatingLabel(FFloorGear::Name(R.ShopGear),At+P(0,110),25,Paper.CopyWithNewOpacity(Alpha),Width);
             }else{
                 const FFloorDie Die=R.ShownDie(Option);
-                Origin(Die,At+P(0,81));
-                B.FloatingLabel(Die.Name(),At+P(0,110),Lit?27:24,NameColor(Die,Alpha),Width,.5f,Lit?Fade:0.f);
+                Origin(Die,At+P(0,72));
+                Named(Die,At+P(0,110),Lit?27:24,Width,Alpha,Lit?Fade:0.f);
                 Row(Die.Faces,At+P(0,146),FMath::Min(26.f,float(Width/6-6)),Paper.CopyWithNewOpacity(Alpha));
             }
             B.Description(R.OptionInfo(Option),At+P(0,J==3?167:199),17,Paper.CopyWithNewOpacity(Alpha),Width-6);
@@ -183,8 +199,8 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
         const FFloorDie Die=F.Stage(0).Die;
         B.Mark(I::Halo,{310,520},738,Shadow);
         Origin(Die,{310,450});
-        B.FloatingLabel(Die.Name(),{310,499},36,NameColor(Die),435);
-        Row(Die.Faces,{310,560},40,Paper);
+        Named(Die,{310,499},36,435);
+        if(!Die.bCursedLocked) Row(Die.Faces,{310,560},40,Paper);
         B.Description(Die.Info(),{310,637},22,Die.bCursedLocked?B.Red:Paper,440);
         if(!Die.bCursedLocked) State(Die,{310,712});
         for(int32 Cell=0;Cell<F.StageCount()-1;++Cell){
@@ -194,7 +210,7 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
             const auto& Small=R.Bag[Index];
             const bool Chosen=Index==F.BagLook;
             if(Chosen) B.Mark(I::Halo,At,133,Gold.CopyWithNewOpacity(.18f));
-            B.FloatingLabel(Small.Name(),At+P(0,60),16,NameColor(Small,Chosen || Over?1.f:.75f),96,.5f,Chosen?.8f:0.f);
+            B.DieName(Small.Name(),FFloorDie::TierOf(Small.Kind),At+P(0,60),15,98,Chosen || Over?1.f:.75f);
         }
         if(F.PageCount()>1){
             for(int32 D:{-1,1}){
@@ -224,16 +240,14 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
             B.Mark(I::Halo,{U,560},620,Shadow);
             Origin(Die,{U,436});
             if(R.FindOption(E::Trial)>=0) B.FloatingLabel(R.TrialRival(Base+J),{U,140},21,Paper.CopyWithNewOpacity(Alpha),250);
-            B.FloatingLabel(Die.Name(),{U,474},Lit?30:27,NameColor(Die,Alpha),250,.5f,Lit?1.f:Over?.5f:0.f);
+            const float Shown=G.Time-V.Built[J];
+            if(FFloorDie::TierOf(Die.Kind)>1) B.Burst({U,318},NameColor(Die),(Shown-.12f)/.8f,FFloorDie::TierOf(Die.Kind)==3?205:160);
+            Named(Die,{U,476},Lit?31:29,292,Alpha,Lit?1.f:Over?.5f:0.f);
             Row(Die.Faces,{U,524},31,Paper.CopyWithNewOpacity(Alpha));
             B.Description(Die.Info(),{U,585},19,Paper.CopyWithNewOpacity(Alpha),296);
         }
         if(R.FindOption(E::Trial)>=0){
             Confirm=TEXT("试掷");
-            B.Mark(I::Halo,{0,740},900,Shadow);
-            B.FloatingLabel(TEXT("掷 5 颗：3 颗普通骰，2 颗他的骰子。不够 30 分可以留下几颗，重掷一次。"),{0,696},19,Paper,900);
-            B.FloatingLabel(TEXT("得分 = 点数之和 + 组合加分"),{0,732},18,Gold,900);
-            B.FloatingLabel(TEXT("对子 2    两对 8    三条 12    葫芦 16    顺子 20    四条 24    五条 30"),{0,762},18,Paper,900);
         }
         else if(F.Trophy()) Confirm=TEXT("收下");
         if(F.PageCount()>1){
@@ -255,8 +269,8 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
             B.Mark(I::Halo,{U,588},590,Shadow);
             const auto& Die=R.Bag[Index];
             Origin(Die,{U,462});
-            B.FloatingLabel(Die.Name(),{U,502},32,NameColor(Die),300);
-            Row(Die.Faces,{U,554},33,Paper);
+            Named(Die,{U,502},31,310);
+            if(!Die.bCursedLocked) Row(Die.Faces,{U,554},33,Paper);
             B.Description(Die.Info(),{U,618},20,Die.bCursedLocked?B.Red:Paper,296);
             if(Ready<0 && !Die.bCursedLocked)
                 B.FloatingLabel(Die.bArtisanModified && !Copying?TEXT("已重刻，不能再改"):
@@ -267,7 +281,8 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
             const auto& Die=R.Bag[G.HeapHover];
             const P At=B.Local(P(Project(G.Heap[G.HeapHover]->GetComponentLocation())))-P(0,44);
             B.Mark(I::Halo,At,150,Shadow);
-            B.FloatingLabel(Die.Name(),At,20,NameColor(Die),200);
+            if(Die.bCursedLocked) B.FloatingLabel(Die.Name(),At,20,B.Red,200);
+            else B.DieName(Die.Name(),FFloorDie::TierOf(Die.Kind),At,19,200);
         }
     }else if(Carve){
         Confirm=TEXT("重刻");
@@ -275,7 +290,7 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
         constexpr double U=236;
         B.Mark(I::Halo,{U,430},850,Shadow);
         Origin(Die,{U,246});
-        B.FloatingLabel(Die.Name(),{U,294},31,NameColor(Die),440);
+        Named(Die,{U,294},31,440);
         B.Description(Die.Info(),{U,360},20,Paper,440);
         TArray<int32,TInlineAllocator<6>> Legal;
         for(int32 Pip=1;Pip<=6;++Pip)
@@ -295,7 +310,7 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
             const double U=F.Stage(Side).At.X;
             B.Mark(I::Halo,{U,560},645,Shadow);
             Origin(Die,{U,474});
-            B.FloatingLabel(Die.Name(),{U,518},29,NameColor(Die),340);
+            Named(Die,{U,518},29,340);
             B.Description(Die.Info(),{U,587},19,Paper,366);
             if(Desk.Physical[Side]>=0) B.Face(Die.Faces[Desk.Physical[Side]]-'0',{U,679},48,Ready>=0?Gold:Paper);
         }
@@ -305,41 +320,42 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
         const int32 Prize=R.FindOption(E::Take);
         const FHand Hand(R.TrialValues());
         const bool Passed=Hand.Damage()>=30,Left=R.FindOption(E::Retry)>=0;
-        Confirm=Prize>=0?TEXT("收下"):TEXT("重掷");
+        Confirm=Prize>=0?FString(TEXT("收下")):FString::Printf(TEXT("重掷  %d"),
+            AAfterHoursMode::FTrialThrow::Count-int32(FMath::CountBits(uint64(R.HeldMask()))));
+        // The dice lie on the felt, so the score stays on the rail above them.
         // Pips first, then the combination, then the verdict.
         const float Age=G.Time-G.TrialThrow.Scored;
         auto Rise=[&](float From){return FMath::SmoothStep(From,From+.22f,Age);};
-        B.Mark(I::Halo,{0,650},900,Shadow);
-        B.FloatingLabel(FString::Printf(TEXT("点数 %d"),Hand.Sum),{-190,606},27,Paper.CopyWithNewOpacity(Rise(.40f)),200);
-        B.FloatingLabel(FString::Printf(TEXT("+  %s %d"),Hand.Name(),Hand.Bonus()),{0,606},27,Paper.CopyWithNewOpacity(Rise(.80f)),200);
-        B.FloatingLabel(FString::Printf(TEXT("=  %d / 30"),Hand.Damage()),{190,606},30,(Passed?Gold:Paper).CopyWithNewOpacity(Rise(1.20f)),200);
-        const float Told=Rise(1.45f);
+        B.FloatingLabel(FString::Printf(TEXT("点数 %d"),Hand.Sum),{-170,84},23,Paper.CopyWithNewOpacity(Rise(.10f)),170);
+        B.FloatingLabel(FString::Printf(TEXT("+  %s %d"),Hand.Name(),Hand.Bonus()),{0,84},23,Paper.CopyWithNewOpacity(Rise(.40f)),170);
+        B.FloatingLabel(FString::Printf(TEXT("=  %d / 30"),Hand.Damage()),{170,84},26,(Passed?Gold:Paper).CopyWithNewOpacity(Rise(.70f)),170);
+        for(int32 J=0;J<AAfterHoursMode::FTrialThrow::Count && J<G.Heap.Num();++J){
+            const FFloorDie Die=R.TrialDie(J);
+            if(!Die.Kind || G.Heap[J]->bHiddenInGame) continue;
+            const P At=B.Local(P(Project(G.Heap[J]->GetComponentLocation())));
+            const P Tag=At+P(0,At.Y>700?-52:52);
+            B.Mark(I::Halo,Tag,96,Shadow);
+            B.FloatingLabel(Die.Name(),Tag,16,NameColor(Die),110);
+        }
+        const float Told=Rise(.95f);
         if(Passed){
             const FFloorDie Won=R.TrialDie(4);
-            B.FloatingLabel(TEXT("过关"),{0,658},36,Gold.CopyWithNewOpacity(Told),300,.5f,Told);
+            B.Mark(I::Halo,{0,680},1000,Shadow.CopyWithNewOpacity(.9f*Told));
+            B.FloatingLabel(TEXT("过关"),{0,630},36,Gold.CopyWithNewOpacity(Told),300,.5f,Told);
             if(Prize>=0){
-                B.FloatingLabel(TEXT("获得  ")+Won.Name(),{0,706},26,NameColor(Won,Told),400);
-                B.Description(Won.Info(),{0,748},18,Paper.CopyWithNewOpacity(Told),620);
-            }else B.FloatingLabel(Won.Name()+TEXT("已到持有上限，不能再拿。"),{0,706},20,Paper.CopyWithNewOpacity(Told),600);
-        }else{
-            const int32 Short=30-Hand.Damage();
-            B.FloatingLabel(Left?FString::Printf(TEXT("还差 %d 分。点骰子留下，其余重掷一次。"),Short):
-                FString::Printf(TEXT("还差 %d 分，没过关。"),Short),{0,664},22,Paper.CopyWithNewOpacity(Told),700);
-        }
-        for(int32 J=0;J<5;++J){
-            const auto Show=F.Stage(J);
-            const bool Held=R.TrialHeld(J);
-            const int32 Option=R.OptionFor(E::Keep,J,0);
-            const bool Over=Option>=0 && Hit(Show.At+P(0,30),172,250,A::Choose,Option);
-            B.FloatingLabel(Show.Die.Name(),{Show.At.X,494},19,NameColor(Show.Die,Held || Over?1.f:.74f),170);
-            if(Option>=0) B.FloatingMark(Held?I::Hold:I::Reroll,{Show.At.X,532},Over?28:24,Held?Gold:Over?Paper:Faint);
+                B.FloatingLabel(TEXT("获得  ")+Won.Name(),{0,682},26,NameColor(Won,Told),400);
+                B.Description(Won.Info(),{0,728},18,Paper.CopyWithNewOpacity(Told),620);
+            }else B.FloatingLabel(Won.Name()+TEXT("已到持有上限，不能再拿。"),{0,682},20,Paper.CopyWithNewOpacity(Told),600);
+        }else if(!Left && G.TrialThrow.bFinal){
+            B.Mark(I::Halo,{0,740},420,Shadow.CopyWithNewOpacity(.8f*Told));
+            B.FloatingLabel(TEXT("没过关"),{0,740},28,Paper.CopyWithNewOpacity(Told),300);
         }
     }
 
     // Everything besides the dice, the way out and confirm.
     int32 Exit=INDEX_NONE;
     for(auto Action:{E::Skip,E::FinishTrial,E::Back}) if(Exit<0) Exit=R.FindOption(Action);
-    B.Mark(I::Halo,{0,830},620,Shadow);
+    if(Screen!=EDesk::Trial) B.Mark(I::Halo,{0,830},620,Shadow);
     TArray<int32,TInlineAllocator<4>> More;
     if(!F.Trophy()) for(auto Action:{E::Open,E::Upgrade,E::Discover})
         if(const int32 Index=R.FindOption(Action);Index>=0) More.Add(Index);

@@ -86,7 +86,6 @@ void AAfterHoursHUD::DrawAtlas(AAfterHoursMode& G)
     const auto& S=F.Atlas;
     const FFloorDie Die(S.KindAt(S.Cursor));
     const int32 Group=FFloorDie::OwnerOf(Die.Kind)+1;
-    const C Hue=B.Tier(FFloorDie::TierOf(Die.Kind));
     auto Hit=[&](P At,float W,float H,A Act,int32 Arg=0){
         const FFloorHit Item{B.Pt(At),P(W,H)*(.5*B.L.S),Act,Arg};
         F.Hits.Add(Item);
@@ -110,10 +109,23 @@ void AAfterHoursHUD::DrawAtlas(AAfterHoursMode& G)
     // Keep the material visible against the real table. Only shade the text.
     B.Mark(I::Halo,{250,382},877,C(.001f,.004f,.007f,.79f));
     if(Group>0) B.FloatingLabel(FFloorHeroes::Name(Group-1),{242,263},19,B.Mist);
-    B.FloatingLabel(Die.Name(),{242,328},41,Hue,444);
-    for(int32 Face=0;Face<6;++Face)
+    const bool Known=F.Known(Die.Kind);
+    if(Known) B.DieName(Die.Name(),FFloorDie::TierOf(Die.Kind),{242,328},37,452);
+    else{
+        // Not in play yet. The silhouette stays, the rest has to be earned.
+        static const TCHAR* const Ordinal[]={TEXT("一"),TEXT("二"),TEXT("三")};
+        B.Mark(I::Halo,{-229,390},560,C(.001f,.002f,.004f,.97f));
+        B.Mark(I::Halo,{-229,390},430,C(.001f,.002f,.004f,.97f));
+        B.Ring({-229,372},21,1.f,B.Mist,6);
+        B.Bar({-229,404},62,46,B.Mist,7);
+        B.Bar({-229,404},8,18,C(.004f,.010f,.012f),4);
+        B.FloatingLabel(TEXT("尚未解锁"),{242,328},37,B.Mist,452);
+        B.FloatingLabel(FString::Printf(TEXT("%s通关第%s层后加入骰池"),Group?FFloorHeroes::Name(Group-1):TEXT("任一角色"),
+            Ordinal[FMath::Clamp(FFloorDie::StageOf(Die.Kind)-1,0,2)]),{242,406},23,B.Paper,452);
+    }
+    if(Known) for(int32 Face=0;Face<6;++Face)
         B.Face(Die.Faces[Face]-'0',{242+(Face-2.5)*51.,406},42,B.Paper);
-    B.Description(Die.Info(),{242,494},23,B.Paper,471);
+    if(Known) B.Description(Die.Info(),{242,494},23,B.Paper,471);
     if(S.bTurning || (B.Local(G.Pointer)-P(-229,390)).SizeSquared()<175.*175.)
         B.FloatingMark(I::Rotate,{-229,581},25,B.Paper);
 
@@ -124,7 +136,13 @@ void AAfterHoursHUD::DrawAtlas(AAfterHoursMode& G)
         const bool Hot=Hit({X,679},110,150,A::AtlasPick,Index);
         const bool Current=Index==S.Cursor;
         const FFloorDie Small(S.KindAt(Index));
-        B.FloatingLabel(Small.Name(),{X,732.-S.Focus[Cell]*6.},18,B.Tier(FFloorDie::TierOf(Small.Kind)).CopyWithNewOpacity(Current || Hot?1.f:.62f),105,.5f,Hot?.65f:0.f);
+        const P Under(X,733.-S.Focus[Cell]*6.);
+        if(F.Known(Small.Kind)) B.DieName(Small.Name(),FFloorDie::TierOf(Small.Kind),Under,16,105,Current || Hot?1.f:.74f);
+        else{
+            B.Mark(I::Halo,{X,653},118,C(.001f,.002f,.004f,.95f));
+            B.Bar({X,658},21,16,B.Mist.CopyWithNewOpacity(.8f),3);
+            B.Ring({X,647},7,1.f,B.Mist.CopyWithNewOpacity(.8f),3);
+        }
     }
     for(int32 D:{-1,1}){
         const P At(D*109,834);

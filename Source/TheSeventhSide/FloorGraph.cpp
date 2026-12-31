@@ -10,6 +10,15 @@ namespace DiceTable
         Reachable.Reset();
         Current=INDEX_NONE;
         FRandomStream Layout(Seed);
+        if(bOldRoads) OldRoads(Layout);
+        else LayRoads(Layout);
+        CastRooms(Layout);
+    }
+
+    // The map every run had before the roads were drawn afresh. A run already
+    // under way walks it to the end of its layer.
+    void FFloorRoute::OldRoads(FRandomStream& Layout)
+    {
         auto Flip=[&](){return Layout.RandRange(0,1)!=0;};
         auto Node=[&](int32 Rank,int32 Row,ERoom Type){
             const int32 Rival=Type==ERoom::Boss?4:Type==ERoom::Elite?3:INDEX_NONE;
@@ -124,7 +133,10 @@ namespace DiceTable
         }
         const int32 Boss=Node(16,3,ERoom::Boss);
         for(int32 I=0;I<3;++I) Link(Previous+I,Boss);
+    }
 
+    void FFloorRoute::CastRooms(FRandomStream& Layout)
+    {
         // Put the rare clock behind an existing question mark. It changes
         // neither the visible room count nor the connections on that seed.
         if(Layout.RandRange(1,100)<=2){
@@ -133,7 +145,7 @@ namespace DiceTable
                 const auto& N=Map[Id];
                 if(N.Zone==2 && N.Type>=ERoom::Aid && N.Type<=ERoom::Lane) Candidates.Add(Id);
             }
-            Map[Candidates[Layout.RandRange(0,Candidates.Num()-1)]].Type=ERoom::Clock;
+            if(Candidates.Num()) Map[Candidates[Layout.RandRange(0,Candidates.Num()-1)]].Type=ERoom::Clock;
         }
 
         // Assign each opponent once, avoiding a rematch on incoming paths.
@@ -174,7 +186,7 @@ namespace DiceTable
         // Preserve the old generator's complete sequence for existing runs.
         // Shops replace only mysteries, never the unique clock, a visible cache
         // or a guaranteed removal opportunity. Most lanes pass at least one.
-        if(!bLegacyMap){
+        if(bOldRoads && !bLegacyMap){
             auto ReplaceMystery=[&](int32 Rank,ERoom Room){
                 TArray<int32> ChoicesAtRank;
                 for(int32 Id=0;Id<Map.Num();++Id){

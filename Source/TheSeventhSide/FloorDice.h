@@ -20,7 +20,8 @@ namespace DiceTable
         static bool Active(int32 Kind);
         static int32 OwnerOf(int32 Kind);
         static int32 TierOf(int32 Kind);
-        static const TCHAR* TierName(int32 Kind);
+        // Zero is in play from the start, 1..3 once that layer has been cleared.
+        static int32 StageOf(int32 Kind);
         FFloorDie(int32 InKind=0);
         int32 Kind;
         FString Faces;
@@ -55,6 +56,11 @@ namespace DiceTable
         int32 Pierce=0, Shadow=0, Energy=0, Cleansed=0, SpentMarks=0;
         int32 GuardMask=24; // Slots whose pips count as block.
         bool bScatter=false; // Five different pips. Pays next to a pair.
+        // What the opponent's own rule did to this hand. Threat and Ward move
+        // the enemy's strike and next shield, Dock and Shed were taken off the
+        // player's sums already. LawMask names the dice it touched.
+        int32 Threat=0, Ward=0, Dock=0, Shed=0, LawMask=0;
+        bool bLaw=false;
         int64 Rank(int32 EnemyHP,int32 Shield,int32 Incoming) const;
     };
 
@@ -93,6 +99,9 @@ namespace DiceTable
         TConstArrayView<int32> Landed() const {return Current;}
         // On the table now, not last round. Nobody is new in the first round.
         bool Fresh(int32 Slot) const {return !PrevSlots.IsEmpty() && !PrevSlots.Contains(Slots[Slot]);}
+        // Different dice thrown again this round, and last round's combination.
+        int32 Thrown() const {return FMath::CountBits(uint32(Rerolled));}
+        int32 LastRow(const TArray<FFloorDie>& Bag) const;
         int32 Extend(int32 Id);
         void Return(const TArray<FFloorDie>& Bag,int32 Slot,int32 Id);
         void LandDrawn(int32 Slot,int32 Value);

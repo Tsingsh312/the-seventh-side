@@ -18,13 +18,22 @@ void AAfterHoursHUD::DrawRoomMap(AAfterHoursMode& G)
         Dark(.004f,.023f,.031f), Ash(.057f,.121f,.139f), Fog(.24f,.435f,.436f),
         Brass(.78f,.485f,.154f);
     const double W=FMath::Min(793.,B.L.X/B.L.S-33.);
-    const double Gap=(2*W-195.)/16.;
+    const int32 Last=R.Map.Last().Rank;
+    const double Gap=(2*W-195.)/Last;
+    // Fewer rooms leave space for larger stamps.
+    const float Grow=R.bOldRoads?1.f:1.17f;
     const int32 Bandage=R.FindOption(FFloorRoute::EAction::UseBandage);
     const P Mouse=B.Local(G.Pointer);
     auto Position=[&](int32 Id){
         const auto& N=R.Map[Id];
         const double X=N.Type==Room::Boss ? W-83. : -W+83.+Gap*N.Rank;
-        return P(X,453.+(N.Row-3)*67.);
+        const P At(X,453.+(N.Row-3)*67.);
+        if(R.bOldRoads || N.Type==Room::Boss || !Id) return At;
+        // Stamped by hand, a little off the grid. The same run always looks the same.
+        FRandomStream Hand(int32(HashCombine(uint32(R.MapStamp()),uint32(Id)*0x9e3779b1u)));
+        Hand.GetUnsignedInt();
+        const double Side=Hand.FRandRange(-.15f,.15f)*Gap;
+        return At+P(Side,Hand.FRandRange(-17.f,17.f));
     };
     auto Button=[&](P Pos,float Width,float Height,Action Act,int32 Arg=0){
         const FFloorHit Item{B.Pt(Pos),P(Width,Height)*(.5*B.L.S),Act,Arg};
@@ -49,8 +58,16 @@ void AAfterHoursHUD::DrawRoomMap(AAfterHoursMode& G)
         case Room::Fight: Mark=Icon::Sword; break;
         case Room::Elite: Mark=Icon::Flame; break;
         case Room::Rest: Mark=Icon::Heart; break;
-        case Room::Recycle: Mark=Icon::Reroll; break;
-        case Room::Shop: B.Coins(At,Size,Color); return;
+        case Room::Recycle:{
+            // A dustbin: handle, lid, ribbed can.
+            const float U=Size/24.f;
+            B.Bar(At-P(0,10.2*U),8*U,4*U,Color,1.6f*U);
+            B.Bar(At-P(0,7.2*U),21*U,3.4f*U,Color,1.6f*U);
+            B.Bar(At+P(0,3.4*U),16.4f*U,15.6f*U,Color,2.6f*U);
+            for(int32 K=-1;K<=1;++K) B.Bar(At+P(K*4.4*U,3.3*U),1.9f*U,9.6f*U,Ink,.9f*U);
+            return;
+        }
+        case Room::Shop: B.Label(TEXT("¥"),At,Size*1.2f,Color); return;
         case Room::Cache:{
             const float U=Size/24.f;
             B.Bar(At,21*U,16*U,Color,3*U);
@@ -71,7 +88,7 @@ void AAfterHoursHUD::DrawRoomMap(AAfterHoursMode& G)
         const int32 Key=R.Destinations.Find(Id);
         const P At=Position(Id);
         if(Key>=0){
-            if(Button(At,66,66,Action::Choose,Key)) Hover=Id;
+            if(Button(At,66*Grow,66*Grow,Action::Choose,Key)) Hover=Id;
         }else if((Mouse-At).SizeSquared()<FMath::Square(Id==R.Map.Num()-1?37.:25.)) Hover=Id;
     }
     // Animate only the stamp under the mouse. The hit regions and lanes
@@ -81,8 +98,10 @@ void AAfterHoursHUD::DrawRoomMap(AAfterHoursMode& G)
 
     DrawRect(Veil,0,0,Canvas->SizeX,Canvas->SizeY);
     for(int32 I=0;I<3;++I){
-        const double Left=-W+83.+Gap*(I==0?-.5:I==1?3.5:9.5);
-        const double Right=-W+83.+Gap*(I==0?3.5:I==1?9.5:16.5);
+        int32 Front=Last, Back=0;
+        for(const auto& N:R.Map) if(N.Zone==I){Front=FMath::Min(Front,N.Rank);Back=FMath::Max(Back,N.Rank);}
+        const double Left=-W+83.+Gap*(Front-.5);
+        const double Right=-W+83.+Gap*(Back+.5);
         const double Mid=(Left+Right)*.5;
         const C Hue=I==R.Stage?B.Gold:B.Mist;
         B.FloatingLabel(FFloorRoute::AreaName(I),{Mid,190},22,Hue);
@@ -147,18 +166,18 @@ void AAfterHoursHUD::DrawRoomMap(AAfterHoursMode& G)
         float& Amount=F.RoomHover[Id];
         Amount=FMath::Clamp(Amount+(Id==Hover?HoverStep:-HoverStep),0.f,1.f);
         const float Scale=1.f+.12f*FMath::SmoothStep(0.f,1.f,Amount);
-        const float Size=Scale*(Boss?71.f:Key>=0?58.f:Here?51.f:Done?39.f:42.f);
+        const float Size=Scale*(Boss?71.f:Grow*(Key>=0?58.f:Here?51.f:Done?39.f:42.f));
         if(Here || Boss){
             Dot(At,Size+12,Hue);
             Dot(At,Size+8,Ink);
         }
         Dot(At,Size+3,Ink);
         Dot(At,Size,Key>=0 || Here || Done || Boss?Hue:Dim?Ash:Fog);
-        const bool Solid=Here && Type!=Room::Cache && Type!=Room::Shop;
+        const bool Solid=Here && Type!=Room::Cache && Type!=Room::Recycle;
         if(!Solid) Dot(At,Size-(Boss || Key>=0?5:3),Dim?Dark:Ink);
-        Stamp(Type,At,Scale*(Boss?44:Key>=0?33:Here?30:24),Solid?Ink:Key>=0?Tone(Type):Hue);
+        Stamp(Type,At,Scale*(Boss?44:Grow*(Key>=0?33:Here?30:24)),Solid?Ink:Key>=0?Tone(Type):Hue);
         if(Done && !Here && (Type<=Room::Recycle || Type==Room::Cache || Type==Room::Shop)){
-            const P Badge=At+P(-13,14)*Scale;
+            const P Badge=At+P(-13,14)*(Scale*Grow);
             Dot(Badge,18*Scale,Brass);
             B.Mark(Icon::Check,Badge,14*Scale,Ink);
         }
@@ -166,7 +185,11 @@ void AAfterHoursHUD::DrawRoomMap(AAfterHoursMode& G)
 
     B.FloatingLabel(R.LayerName(),{-W+64,110},29,B.Paper,194,0);
     B.FloatingLabel(R.Progress(),{-W+64,146},17,B.Mist,202,0);
-    if(!R.Note.IsEmpty()) B.FloatingLabel(R.Note,{-86.,110},20,B.Mist,260);
+    if(R.CanReturn()){
+        const P ReturnAt(-86.,110);
+        const bool Hot=Button(ReturnAt,216,46,Action::Choose,R.FindOption(FFloorRoute::EAction::Back));
+        B.FloatingLabel(TEXT("返回当前节点"),ReturnAt,21,Hot?B.Paper:B.Gold,216);
+    }else if(!R.Note.IsEmpty()) B.FloatingLabel(R.Note,{-86.,110},20,B.Mist,260);
 
     B.FloatingMark(Icon::Heart,{W-430,110},25,B.Red);
     B.FloatingLabel(FString::Printf(TEXT("%d / 90"),R.HP),{W-374,110},20,B.Paper,82);

@@ -28,6 +28,17 @@ void AAfterHoursMode::ReadRecords(){
         const int32 Bits=FCString::Atoi(*Text);
         Floor.Unlocked=(Bits>>15)&3;
         Floor.Records=Bits&32767;
+        // Two bits a hero. Folios from before the pools opened step by step
+        // only know the bosses, so every hero starts from the deepest one.
+        const int32 Beaten=Floor.Records>>6;
+        const int32 Before=Beaten&0700?3:Beaten&070?2:Beaten&7?1:0;
+        for(int32 I=0;I<FFloorHeroes::HeroCount;++I)
+            Floor.Depth[I]=Bits&(1<<23)?(Bits>>(17+2*I))&3:Before;
+    }
+    if(bFloorCheck){
+        int32 Open=3;
+        FParse::Value(FCommandLine::Get(),TEXT("PoolDepth="),Open);
+        for(int32& D:Floor.Depth) D=FMath::Clamp(Open,0,3);
     }
 }
 
@@ -37,7 +48,10 @@ void AAfterHoursMode::RecordVictory(){
     const int32 Side=2*(R.Layer-1)+int32((uint32(Floor.Seed)>>R.Layer)&1u);
     Floor.Records|=1<<Side;
     if(R.Layer==3) Floor.Unlocked=FMath::Max(Floor.Unlocked,FMath::Min(3,R.Difficulty+1));
-    if(!bFloorCheck && !FFileHelper::SaveStringToFile(FString::FromInt((Floor.Unlocked<<15)|Floor.Records),*FolioFile()))
+    Floor.Depth[Floor.Hero]=FMath::Max(Floor.Depth[Floor.Hero],R.Layer);
+    int32 Bits=(1<<23)|(Floor.Unlocked<<15)|Floor.Records;
+    for(int32 I=0;I<FFloorHeroes::HeroCount;++I) Bits|=Floor.Depth[I]<<(17+2*I);
+    if(!bFloorCheck && !FFileHelper::SaveStringToFile(FString::FromInt(Bits),*FolioFile()))
         UE_LOG(LogTemp,Warning,TEXT("Cannot save records"));
 }
 
@@ -99,6 +113,8 @@ void AAfterHoursMode::StartRun(bool Tutorial)
     int32 Entry=1;
     if(bFloorCheck) FParse::Value(FCommandLine::Get(),TEXT("FloorLayer="),Entry);
     Floor.Route.Start(Floor.Seed,Floor.Hero,Tutorial?0:FMath::Clamp(Floor.Level,0,3),FMath::Clamp(Entry,1,3));
+    Floor.Route.Opened=Floor.Depth[Floor.Hero];
+    Floor.Route.Shared=Floor.Deepest();
     FString Unlocked;
     if(!bFloorCheck && FPaths::FileExists(MementoFile()) && FFileHelper::LoadFileToString(Unlocked,*MementoFile()))
         Floor.Route.Mementos=FCString::Atoi(*Unlocked)&3;
@@ -310,6 +326,7 @@ void AAfterHoursMode::FloorTick(float Dt)
     auto& R=Floor.Route;
     if(!R.bCombat) return;
     TickTurns(Dt);
+    TickTwin();
     if(bRolling) return;
     if(bCollectNpc){
         const float T=1.f-(NextStep-Time)/FCombatTiming::Collect;
@@ -375,7 +392,7 @@ void AAfterHoursMode::FloorTick(float Dt)
         FaceShow=FFaceShow{};
         UE_LOG(LogTemp,Display,TEXT("SHIELD: round=%d foe=%d next=%d carry=%d pierce=%d"),Duel.Round,Floor.EnemyShield,Floor.Strike.ShieldGrant,Floor.CarryNext,Floor.Result.Pierce);
         UE_LOG(LogTemp,Display,TEXT("FLOOR: round %d hit %d block %d incoming %d lost %d hp %d foe %d"),
-            Duel.Round,Floor.Result.Attack,Floor.Result.Block,Floor.Incoming,Floor.Taken,R.HP,R.EnemyHP);
+            Duel.Round,Floor.Result.Attack,Floor.Result.Block,Floor.Foe().X,Floor.Taken,R.HP,R.EnemyHP);
         SoundBlow();
         Duel.Step=EStep::Score;
         NextStep=Time+Floor.ScoreSpan();
@@ -526,6 +543,7 @@ void AAfterHoursMode::FloorAction(EFloorAction Action,int32 Arg)
         const bool First=R.FindOption(FFloorRoute::EAction::Trial)>=0;
         const bool Again=R.FindOption(FFloorRoute::EAction::Retry)==Arg;
         const auto Before=R.TrialValues();
+        const int32 Kept=R.HeldMask();
         int32 Thrown=0;
         for(int32 I=0;I<FTrialThrow::Count;++I) if(First || !R.TrialHeld(I)) Thrown|=1<<I;
         R.Choose(Arg);
@@ -534,7 +552,8 @@ void AAfterHoursMode::FloorAction(EFloorAction Action,int32 Arg)
         Floor.View=FDieDisplay{};
         Floor.Desk=FDeskPick{};
         Floor.Page=0;
-        Chime(392.f,.08f);
+        if(R.Desk()==EDesk::Trial && !TrialThrow.Mask) Chime((R.HeldMask()&~Kept)?392.f:261.63f,.095f);
+        else Chime(392.f,.08f);
         if(R.bCombat) EnterFight();
         return;
     }

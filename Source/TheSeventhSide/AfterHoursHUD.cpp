@@ -26,8 +26,14 @@ void AAfterHoursHUD::DrawHUD()
             FDiceText Pen(Canvas);
             const FLayout L(Canvas->SizeX,Canvas->SizeY);
             const FString Name=F.Route.EnemyName();
+#if PLATFORM_MAC
+            // Use the same fallback-capable HUD font as the combat health bar.
+            Pen.Draw(Name,L.X,L.Y+252*L.S+2,52*L.S,FLinearColor(0,0,0,.8f*Fade),.5f);
+            Pen.Draw(Name,L.X,L.Y+252*L.S,52*L.S,FLinearColor(1,.90f,.70f,Fade),.5f);
+#else
             Pen.Title(Name,L.X,L.Y+252*L.S+2,52*L.S,FLinearColor(0,0,0,.8f*Fade),.5f,12);
             Pen.Title(Name,L.X,L.Y+252*L.S,52*L.S,FLinearColor(1,.90f,.70f,Fade),.5f,12);
+#endif
             return;
         }
         if(F.bGear || F.Route.PendingGear>=0) DrawGear(*G);

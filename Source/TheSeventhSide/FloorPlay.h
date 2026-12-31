@@ -2,6 +2,7 @@
 #include "DiceRound.h"
 #include "FloorRoute.h"
 #include "FloorDice.h"
+#include "RivalRules.h"
 
 namespace DiceTable
 {
@@ -112,6 +113,8 @@ namespace DiceTable
         static constexpr float Finish=1.48f;
         // One die raising one of its own faces, after the blows have landed.
         static constexpr float Growth=.98f;
+        // A copied die lifting off its original and landing in the bag.
+        static constexpr float Copy=1.24f, CopyLand=1.02f;
     };
 
     // One face of a die taking a new number. Side indexes the printed faces.
@@ -150,10 +153,11 @@ namespace DiceTable
         TArray<FFaceShift> Shifts={};
         FString Faces=FString();
         TArray<int32> After={}; // Full table after just this edit, including off-table relays.
+        static constexpr int32 Law=-2; // Kind of the opponent's rule. No slot, no gear.
         static constexpr float Duration=.42f;
         float Step() const {return Shifts.Num()>3?.22f:.38f;}
         float Span() const {
-            return Shifts.Num()?Step()*Shifts.Num()+.10f:Gear<0 && Targets?.68f:Duration;
+            return Kind==Law?.86f:Shifts.Num()?Step()*Shifts.Num()+.10f:Gear<0 && Targets?.68f:Duration;
         }
     };
 
@@ -206,6 +210,28 @@ namespace DiceTable
         int32 Incoming=0, Taken=0, Page=0, Damage=0, Lost=0, Guarded=0;
         int32 Seed=0;
         int32 Level=0, Unlocked=0, Records=0;
+        // Deepest layer each hero has cleared. It decides which dice turn up.
+        int32 Depth[FFloorHeroes::HeroCount]={};
+        int32 Deepest() const {
+            int32 Best=0;
+            for(int32 D:Depth) Best=FMath::Max(Best,D);
+            return Best;
+        }
+        bool Known(int32 Kind) const {
+            const int32 Owner=FFloorDie::OwnerOf(Kind);
+            return FFloorDie::StageOf(Kind)<=(Owner<0?Deepest():Depth[Owner]);
+        }
+        // Dice in play for one hero, and how many there are in all.
+        FIntPoint PoolOf(int32 Who) const {
+            FIntPoint Out(0,0);
+            for(int32 K=1;K<FFloorDie::Count;++K){
+                const int32 Owner=FFloorDie::OwnerOf(K);
+                if(!FFloorDie::Active(K) || FFloorDie::Starter(K) || (Owner>=0 && Owner!=Who)) continue;
+                ++Out.Y;
+                Out.X+=Known(K);
+            }
+            return Out;
+        }
         int32 CombatRound=1, EnemyShield=0, CarryNext=0, Energy=0, Rerolls=0, AnchorHit=0;
         static constexpr int32 CableHit=20;
         int32 Counter=0, DebtShield=0, Cable=INDEX_NONE, Gate=INDEX_NONE;
@@ -221,7 +247,17 @@ namespace DiceTable
         int32 LevelSlot=INDEX_NONE;
         TArray<FGrowth> Grown;
         float ScoreSpan() const {
-            return (Route.HP && Route.EnemyHP?FCombatTiming::Impact:FCombatTiming::Finish)+Grown.Num()*FCombatTiming::Growth;
+            return (Route.HP && Route.EnemyHP?FCombatTiming::Impact:FCombatTiming::Finish)+Grown.Num()*FCombatTiming::Growth+
+                (Copied>=0?FCombatTiming::Copy:0.f);
+        }
+        // Age of the copy's flight, before any growth. Negative when it is not due.
+        float Copying(float Left) const {
+            const float Rest=Left-FCombatTiming::Collect-Grown.Num()*FCombatTiming::Growth;
+            return Copied<0 || Rest<=0 || Rest>FCombatTiming::Copy?-1.f:FCombatTiming::Copy-Rest;
+        }
+        // The copy is already in the bag. The counter waits for it to land.
+        bool CopyInAir(float Left) const {
+            return Copied>=0 && Left-FCombatTiming::Collect-Grown.Num()*FCombatTiming::Growth>FCombatTiming::Copy-FCombatTiming::CopyLand;
         }
         // Growth plays between the blows and the collection of the dice.
         int32 Growing(float Left,float& Age) const {
@@ -265,7 +301,8 @@ namespace DiceTable
         // The die a sheet of carbon paper takes this cast, and the sheet's slot.
         int32 CopyFrom(int32& Sheet) const;
         static constexpr int32 FullBag=60; // Copies stop here. A save holds 64.
-        int32 Copied=INDEX_NONE; // Kind taken by the last strike, for the log.
+        int32 Copied=INDEX_NONE; // Kind taken by the last strike.
+        int32 CopySlot=INDEX_NONE; // The die it was taken from.
         void BeginReroll(int32 Mask);
         void PrepareCast();
         void ApplyStrike();
@@ -302,11 +339,25 @@ namespace DiceTable
                 Worn(25,CombatRound>=4,4,0);
                 Worn(26,Route.HP<=30,3,3);
             }
+            Twist(Out);
             if(Halved()){Out.Attack/=2; Out.Block/=2; Out.Pierce/=2;}
             // Fixed hits from the chain and the cable are not part of the score.
             Out.Pierce+=AnchorHit+Counter;
             Out.Block+=DebtShield;
+            Escort(Out);
             return Out;
+        }
+        // The opponent's rule. Preview, automatic edits and the strike all
+        // pass through ForCombat, so they always agree on what it does.
+        ERivalLaw Law() const;
+        void Twist(FFloorResult& Out) const;
+        void Escort(FFloorResult& Out) const;
+        FString LawLine() const;
+        // Enemy strike and next shield with the rule applied. Before the first
+        // throw only the part that does not depend on the hand is known.
+        FIntPoint Foe() const {
+            const FFloorResult Now=Result.Values.IsEmpty()?ForCombat({}):Result;
+            return {FMath::Max(0,Incoming+Now.Threat),FMath::Max(0,RivalGuard+Now.Ward)};
         }
         FFloorChain AutoChain() const {
             return Hand.AutoMods(Route.Bag,Hero,Route.Gear,[this](const FFloorResult& Candidate){
@@ -357,7 +408,7 @@ namespace DiceTable
         // A short scene inside a room. Input waits. The rule behind it is
         // committed exactly once, at Commit() seconds, never earlier.
         struct FRoomAct {
-            enum class EKind : uint8 { None, Toss, Veil, Cut, Rest };
+            enum class EKind : uint8 { None, Toss, Veil, Cut, Rest, Copy };
             EKind Kind=EKind::None;
             float Age=0;
             int32 Option=INDEX_NONE;    // the choice to commit
@@ -375,12 +426,14 @@ namespace DiceTable
             };
             FPiece Pieces[2];
             static constexpr float CutSpan=1.60f, CutAt=1.04f;
+            // The reflection turns solid, then reaches the bag.
+            static constexpr float MirrorAt=.96f, MirrorLand=2.02f;
             float Commit() const {
                 return Kind==EKind::Cut?(Count-1)*CutSpan+CutAt:
-                    Kind==EKind::Veil?.73f:Kind==EKind::Rest?1.46f:.91f;
+                    Kind==EKind::Veil?.73f:Kind==EKind::Rest?1.46f:Kind==EKind::Copy?MirrorAt:.91f;
             }
             float Duration() const {
-                return Kind==EKind::Cut?Count*CutSpan:Kind==EKind::Veil?1.5f:Kind==EKind::Rest?2.2f:1.4f;
+                return Kind==EKind::Cut?Count*CutSpan:Kind==EKind::Veil?1.5f:Kind==EKind::Rest?2.2f:Kind==EKind::Copy?2.38f:1.4f;
             }
             bool On() const {return Kind!=EKind::None;}
         };
@@ -420,7 +473,7 @@ namespace DiceTable
             return FMath::Max(1,(Count+PageSize-1)/PageSize);
         }
         int32 Loss() const {
-            return (NetDamage()>=Route.EnemyHP || Gate>=0 || (Halved() && !bSecond)) ? 0 : FMath::Max(0,Incoming-Result.Block);
+            return (NetDamage()>=Route.EnemyHP || Gate>=0 || (Halved() && !bSecond)) ? 0 : FMath::Max(0,Foe().X-Result.Block);
         }
     };
 }

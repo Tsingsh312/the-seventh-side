@@ -96,6 +96,7 @@ void AAfterHoursMode::SetScene(const FSceneKey& Key)
     HeapKey=FIntVector(-1,-1,-1);
     StockDice.Reset();
     Curtain=nullptr;
+    TwinFrame=nullptr;
     CarvingTools.Reset();
     const bool Pool=Key.Site==ESite::Pool;
     const double Began=FPlatformTime::Seconds();

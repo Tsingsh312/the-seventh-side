@@ -40,7 +40,9 @@ void FFloorPlay::AddGearCue(int32 Id,FString Line,int32 Targets)
 void FFloorPlay::SortCues()
 {
     // Edits already have causal order. A gate triggered by them must follow.
+    // The opponent's rule has the last word.
     Queue.StableSort([](const FProcCue& A,const FProcCue& B){
+        if((A.Kind==FProcCue::Law)!=(B.Kind==FProcCue::Law)) return B.Kind==FProcCue::Law;
         if(!A.After.IsEmpty() || !B.After.IsEmpty()) return !A.After.IsEmpty() && B.After.IsEmpty();
         if((A.Gear<0)!=(B.Gear<0)) return A.Gear<0;
         if(A.Gear>=0) return A.Gear<B.Gear;
@@ -256,6 +258,7 @@ void FFloorPlay::PrepareCast()
         Queue.Last().After=Change.Values;
         Previous=&Change.Values;
     }
+    if(Result.Shadow>0) AddCue(SlotOf(110),FString::Printf(TEXT("虚影攻击 +%d"),Result.Shadow));
     const int32 Stone=SlotOf(14);
     if(!bGateUsed && Stone>=0 && (Result.IsolatedMask&(1<<Stone)) && Result.Values[Stone]==6){
         int32 Mask=0;
@@ -264,7 +267,10 @@ void FFloorPlay::PrepareCast()
             Gate=Stone;
             // Keep the actual edit that made the gate an isolated six.
             auto Edited=MoveTemp(Result.Values);
+            const int32 Threat=Result.Threat, Ward=Result.Ward;
             Result={};
+            Result.Threat=Threat;
+            Result.Ward=Ward;
             Result.Values=MoveTemp(Edited);
             Result.Attack=bDebt?15:30;
             Result.Pierce=AnchorHit+Counter;
@@ -281,6 +287,7 @@ void FFloorPlay::PrepareCast()
     int32 Sheet;
     if(const int32 From=CopyFrom(Sheet);From>=0 && NetDamage()<Route.EnemyHP)
         AddCue(Sheet,TEXT("复制 ")+Route.Bag[Hand.Slots[From]].Name(),1<<From);
+    if(const FString Line=LawLine();!Line.IsEmpty()) Queue.Add({INDEX_NONE,FProcCue::Law,Result.LawMask,Line});
     if(bDebt) AddGearCue(FFloorGear::Debt,bSecond?TEXT("次击减半"):TEXT("首击减半"));
     SortCues();
 }
@@ -341,29 +348,32 @@ void FFloorPlay::ApplyStrike()
         if(Route.EnemyHP) DebtShield=Result.Block;
         return;
     }
-    Taken=Route.EnemyHP?FMath::Max(0,Incoming-Result.Block):0;
+    const FIntPoint Answer=Foe();
+    Taken=Route.EnemyHP?FMath::Max(0,Answer.X-Result.Block):0;
     HpLoss=FMath::Min(Taken,Route.HP);
     Route.HP-=HpLoss;
     Lost+=HpLoss;
     Strike.HpLoss=HpLoss;
     if(Route.EnemyHP){
         Strike.bAnswered=true;
-        Strike.Blocked=Incoming-Taken;
-        Guarded+=Incoming-Taken;
-        // Unused enemy shield expires here. Only the new grant crosses turns.
-        EnemyShield=RivalGuard;
+        Strike.Blocked=Answer.X-Taken;
+        Guarded+=Answer.X-Taken;
+        // Unused enemy shield expires here. Only the new grant crosses turns,
+        // and the escort's grant already counts what was left standing.
+        EnemyShield=Answer.Y;
         Strike.ShieldGrant=EnemyShield;
         if(Route.Layer>=2 && Taken>0) Hand.Noise=FMath::Min(3,Hand.Noise+1);
     }
     bool Ember=false;
     for(int32 I=0;I<Hand.Slots.Num();++I) if((Hand.Kept&(1<<I)) && Route.Bag[Hand.Slots[I]].Kind==102 && !(Result.DisabledMask&(1<<I))) Ember=true;
-    CarryNext=FMath::Max(0,Result.Block-Incoming)/(Ember?1:2);
+    CarryNext=FMath::Max(0,Result.Block-Answer.X)/(Ember?1:2);
     // Joins the end of the bag, so every index in play stays where it was.
     int32 Sheet;
     if(const int32 From=CopyFrom(Sheet);From>=0 && Route.EnemyHP>0 && Route.HP>0){
         FFloorDie Copy=Route.Bag[Hand.Slots[From]];
         Copy.bCopy=true;
         Copied=Copy.Kind;
+        CopySlot=From;
         Route.Bag.Add(MoveTemp(Copy));
     }
 }

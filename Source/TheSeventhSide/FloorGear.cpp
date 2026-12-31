@@ -40,7 +40,7 @@ namespace GearRules
         {EWhen::Retained,   TEXT("铅坠"),   TEXT("每颗保留骰提供 2 点格挡，每轮重掷次数 −1。"),    0, 2},
         {EWhen::Always,     TEXT("防水壳"), TEXT("每轮格挡 +2，攻击 −3。"),                      -3, 2},
         {EWhen::HighTotal,  TEXT("闪光灯"), TEXT("总点数达到 24 时，攻击 +5，格挡 −3。"),          5,-3},
-        {EWhen::External,   TEXT("欠条"),   TEXT("每轮自动掷两次、打两次，每次攻防减半，重掷次数各算各的。"),       0, 0},
+        {EWhen::External,   TEXT("欠条"),   TEXT("每轮可出手两次，但伤害与防御减半。"),       0, 0},
         {EWhen::External,   TEXT("锚链断环"), TEXT("重掷时场上有 6，额外造成 1 点穿透伤害。"),     0, 0},
         {EWhen::External,   TEXT("显影药水"), TEXT("复制或重刻一颗骰子时获得 1 层标记，每次出手消耗 1 层，攻击 +2。"), 0, 0},
         {EWhen::External,   TEXT("旧账本残页"), TEXT("本局首次有骰子落单计分时，能量 +1。"),       0, 0},

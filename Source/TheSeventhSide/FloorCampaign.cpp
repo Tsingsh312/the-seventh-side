@@ -24,7 +24,7 @@ namespace Campaign
     };
 }
 
-void FFloorRoute::Start(int32 Seed,int32 ChosenHero,int32 Level,int32 StartLayer,bool Legacy,bool FewShops,bool OldCast)
+void FFloorRoute::Start(int32 Seed,int32 ChosenHero,int32 Level,int32 StartLayer,bool Legacy,bool FewShops,bool OldCast,bool OldRoads)
 {
     *this=FFloorRoute{};
     RunSeed=Seed;
@@ -34,6 +34,7 @@ void FFloorRoute::Start(int32 Seed,int32 ChosenHero,int32 Level,int32 StartLayer
     bLegacyMap=Legacy;
     bFewShops=FewShops;
     bOldCast=OldCast;
+    bOldRoads=OldRoads || Legacy || FewShops || OldCast;
     Loot.Initialize(Seed ^ 0x536fbd19);
     GearRoll.Initialize(Seed ^ 0x285d4c16);
     Random.Initialize(Seed);
@@ -48,7 +49,7 @@ void FFloorRoute::Start(int32 Seed,int32 ChosenHero,int32 Level,int32 StartLayer
     BeginLayer();
 }
 
-void FFloorRoute::BeginLayer()
+void FFloorRoute::BeginLayer(bool Preview)
 {
     // This hash only partitions seeds. No reward, combat or map draw advances a boss pool.
     uint32 Salt=uint32(RunSeed)+0x9e3779b9u*uint32(Layer);
@@ -64,7 +65,18 @@ void FFloorRoute::BeginLayer()
     bShopRolled=false;
     TrialDice.Reset();
     MakeMap(int32(uint32(RunSeed)^0x32a4b967u^(uint32(Layer-1)*0x9e3779b9u)));
-    Enter(Entrance);
+    bRoomPaid=false;
+    RoomChoices.Reset();
+    RoomOptions.Reset();
+    if(!Preview){Enter(Entrance);return;}
+    Current=Entrance;
+    Trail.Add(Current);
+    Nodes=1;
+    Stage=Map[Current].Zone;
+    bCombat=false;
+    Menu(LayerName(),TEXT("选择入口开始战斗"));
+    Destinations={Entrance};
+    Add(RoomLabel(Entrance),EAction::Next,Entrance);
 }
 
 const TCHAR* FFloorRoute::LayerName() const
@@ -95,10 +107,10 @@ const TCHAR* FFloorRoute::Flavor() const
 static FRivalDie RivalAt(const FFloorRoute& Route,int32 Slot)
 {
     const bool Opening=Route.Layer==1 && Route.Fights==1 && Route.Enemy==0;
-    return FRivalDie::Get(Route.Rival(),Route.Layer,Opening?-1:Route.Stage,Slot,Route.Turn,Route.bOldCast);
+    return FRivalDie::Get(Route.Rival(),Route.Layer,Opening?-1:Route.Stage,Slot,Route.Turn,Route.bOldCast,Route.bOldRoads);
 }
 
-int32 FFloorRoute::EnemyDice() const {return FRivalDie::CountFor(Rival(),Layer,bOldCast);}
+int32 FFloorRoute::EnemyDice() const {return FRivalDie::CountFor(Rival(),Layer,bOldCast,bOldRoads);}
 bool FFloorRoute::EnemyGuard(int32 Slot) const {return RivalAt(*this,Slot).bGuard;}
 int32 FFloorRoute::EnemyLook(int32 Slot) const {return RivalAt(*this,Slot).Look;}
 
@@ -134,10 +146,21 @@ int32 FFloorRoute::WeightPercent(int32 Kind)
     }
 }
 
+int32 FFloorRoute::Awaiting() const
+{
+    int32 Count=0;
+    for(int32 K=1;K<FFloorDie::Count;++K) if(AcceptsKind(K) && FFloorDie::Active(K)){
+        const int32 Need=FFloorDie::StageOf(K);
+        Count+=Need<=Layer && Need>(FFloorDie::OwnerOf(K)<0?Shared:Opened);
+    }
+    return Count;
+}
+
 bool FFloorRoute::CanAcquire(int32 Kind) const
 {
     return AcceptsKind(Kind) && FFloorDie::Active(Kind) && Copies.IsValidIndex(Kind) &&
-        Copies[Kind]<CopyLimit(Kind);
+        Copies[Kind]<CopyLimit(Kind) &&
+        FFloorDie::StageOf(Kind)<=(FFloorDie::OwnerOf(Kind)<0?Shared:Opened);
 }
 
 void FFloorRoute::GainDie(const FFloorDie& Die)

@@ -151,7 +151,6 @@ int32 AAfterHoursMode::DisplayUnderPointer() const
     if(Floor.View.Slot>=0)
         return L.Contains(Pointer,L.X-230*L.S,L.Y-20*L.S,500,520)?0:INDEX_NONE;
     const EDesk Screen=Floor.Screen();
-    // Trial dice show their result and are only held or released.
     if(Screen==EDesk::Offer && Floor.AtCounter()){
         for(const auto& Hit:Floor.Hits) if(Hit.Action==EFloorAction::DeskPick && Hit.Contains(Pointer))
             for(int32 J=0;J<3;++J) if(StockOption(J)==Hit.Arg) return J;
@@ -252,24 +251,6 @@ void AAfterHoursMode::UpdateDisplay(APlayerController* PC,float Dt)
             if(V.bArriving[I]) V.Rotation[I]=V.Arrival[I].GetRotation();
             if(Magnet) MagnetFace(I,Floor.Desk.Physical[I],true);
         }
-        if(Screen==EDesk::Trial) for(int32 I=0;I<Count;I++){
-            const FString Print=Floor.Stage(I).Die.Faces;
-            const TCHAR Value=TCHAR('0'+Floor.Route.TrialValues()[I]);
-            int32 Side=TrialThrow.Side[I];
-            if(!Print.IsValidIndex(Side) || Print[Side]!=Value) Print.FindChar(Value,Side);
-            const bool Lifted=(TrialThrow.Fresh&(1<<I)) && Heap.IsValidIndex(I);
-            if(Lifted){
-                V.Arrival[I]=Heap[I]->GetComponentTransform();
-                V.Rotation[I]=V.Arrival[I].GetRotation();
-                V.bArriving[I]=true;
-            }
-            TurnDisplay(I,Side);
-            if(!Lifted){
-                V.Rotation[I]=V.Goal[I];
-                V.bTurning[I]=false;
-            }
-        }
-        if(Screen==EDesk::Trial && !TrialThrow.Mask) TrialThrow.Fresh=0;
     }
     if(!Browse){
         V.Hover=V.Drag>=0?V.Drag:DisplayUnderPointer();
@@ -293,10 +274,6 @@ void AAfterHoursMode::UpdateDisplay(APlayerController* PC,float Dt)
             DisplayDice.Add(Mesh);
         }
         auto* Mesh=DisplayDice[I].Get();
-        if(Screen==EDesk::Trial && (TrialThrow.Mask&(1<<I))){
-            Mesh->SetHiddenInGame(true); // Still rolling on the felt.
-            continue;
-        }
         if(I<2){
             Returning[I].BagIndex=INDEX_NONE;
             HeldDisplay[I]=Magnet?(I?Floor.Route.Partner():Floor.Route.Subject()):
@@ -350,6 +327,7 @@ void AAfterHoursMode::UpdateDisplay(APlayerController* PC,float Dt)
             V.Kinds[I]=Die.Kind;
             UE_LOG(LogTemp,Display,TEXT("DISPLAY: model %d faces %s kind=%d"),I,*Die.Faces,Die.Kind);
         }
+        for(int32 Section:{1,2}) if(Mesh->GetProcMeshSection(Section)) Mesh->SetMeshSectionVisible(Section,!Die.bCursedLocked);
         if(Magnet){
             const bool Preview=Floor.CanConfirm();
             const int32 Side=Floor.Desk.Physical[I];
@@ -365,12 +343,11 @@ void AAfterHoursMode::UpdateDisplay(APlayerController* PC,float Dt)
         }
         float Highlight=V.Hover==I?1.f:0.f;
         if(Screen==EDesk::Offer) Highlight=Floor.Desk.Pick==3*Floor.Page+I?1.f:.4f*Highlight;
-        else if(Screen==EDesk::Trial) Highlight=Floor.Route.TrialHeld(I)?1.f:0.f;
         else if(Screen==EDesk::Bag) Highlight=I && Floor.BagLook==Floor.Page*FFloorPlay::BagPage+I-1?1.f:0.f;
         else if(Screen!=EDesk::None) Highlight=0;
         V.Glow[I]+=(Highlight-V.Glow[I])*(1.f-FMath::Exp(-16.f*Dt));
         const float Lift=V.Glow[I];
-        const double Rise=Inspect?0.:Screen==EDesk::Trial?46.:.09*Show.Size;
+        const double Rise=Inspect?0.:.09*Show.Size;
         FVector Position=ProjectToPlane(Show.At.X,Show.At.Y-Rise*Lift);
         double Scale=Show.Size*(1+(Inspect?0:Screen==EDesk::Bag?.24:.13)*Lift)*Unit/(Half*2);
         if(Screen==EDesk::Bag){
@@ -378,7 +355,7 @@ void AAfterHoursMode::UpdateDisplay(APlayerController* PC,float Dt)
             Position-=Cam->GetActorUpVector()*((1.-RiseIn)*.7);
             Scale*=.75+.25*RiseIn;
         }else if(I<5 && V.bArriving[I] && (!Floor.Act.On() || Time>V.Opened)){
-            const double T=FMath::SmoothStep(0.f,Magnet || Screen==EDesk::Trial?.38f:.24f,Time-V.Opened);
+            const double T=FMath::SmoothStep(0.f,Magnet?.38f:.24f,Time-V.Opened);
             Position=FMath::Lerp(V.Arrival[I].GetLocation(),Position,T)+Cam->GetActorUpVector()*(T*(1.-T)*4.);
             Scale=FMath::Lerp(V.Arrival[I].GetScale3D().X,Scale,T);
             V.bArriving[I]=T<1.;
@@ -450,6 +427,14 @@ void AAfterHoursMode::DisplayInput(APlayerController* PC,bool HasMouse)
         FloorAction(A::Bag);return;
     }
     if(Down(EKeys::F1)){FloorAction(A::Help);return;}
+    if(Right && Screen==EDesk::Trial){
+        // Let go of everything, silently, as in a fight.
+        const bool Was=bQuiet;
+        bQuiet=true;
+        for(int32 I=0;I<FTrialThrow::Count;++I) if(Floor.Route.TrialHeld(I)) ToggleTrial(I);
+        bQuiet=Was;
+        return;
+    }
     if(Right){
         if(Screen==EDesk::Pile && Floor.Desk.Pick>=0){FloorAction(A::DeskPick,INDEX_NONE);return;}
         const int32 Back=Floor.Route.FindOption(FFloorRoute::EAction::Back);
@@ -490,8 +475,7 @@ void AAfterHoursMode::DisplayInput(APlayerController* PC,bool HasMouse)
         // Trial dice answer to the same keys as the hand in a fight.
         if(Screen==EDesk::Trial) for(int32 I=0;I<5;++I){
             const FKey Slots[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five};
-            const int32 Option=Floor.Route.OptionFor(FFloorRoute::EAction::Keep,I,0);
-            if(Down(Slots[I]) && Option>=0){FloorAction(A::Choose,Option);return;}
+            if(Down(Slots[I])){ToggleTrial(TrialFromLeft(PC,I));return;}
         }
         return;
     }

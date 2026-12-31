@@ -196,11 +196,17 @@ void AAfterHoursHUD::DrawHeroes(AAfterHoursMode& G)
     for(int32 K=0;K<Rules::HeroCount;K++)
         Serif(Rules::Name(K),{Middle[K],662},FMath::Lerp(27.f,43.f,PortraitFocus[K]),
             FMath::Lerp(Pearl*C(.8f,.8f,.8f),Ivory,PortraitFocus[K]),.5f,60);
+    for(int32 K=0;K<Rules::HeroCount;K++){
+        const FIntPoint Pool=F.PoolOf(K);
+        B.Label(Pool.X<Pool.Y?FString::Printf(TEXT("骰池 %d / %d    通关第 %d 层再解锁"),Pool.X,Pool.Y,F.Depth[K]+1):
+            FString::Printf(TEXT("骰池 %d 种全开"),Pool.Y),{Middle[K],695},15,
+            F.Hero==K?Gold:Pearl.CopyWithNewOpacity(.6f),320);
+    }
     TArray<FString> Lines;
     FString(Rules::Story(F.Hero)).ParseIntoArrayLines(Lines);
     for(int32 I=0;I<Lines.Num();++I)
         B.Label(Lines[I],{0,720.+I*30},20,Pearl,1050);
-    static const TCHAR* const Levels[]={TEXT("初行"),TEXT("一周目  ·  开局锁定一颗骰子"),TEXT("二周目  ·  诅咒、敌盾 +1"),TEXT("三周目  ·  诅咒、敌盾 +1、敌攻 +1、换货 15 金")};
+    static const TCHAR* const Levels[]={TEXT("初行"),TEXT("一周目  ·  开局额外加入 1 颗空白诅咒骰"),TEXT("二周目  ·  诅咒、敌盾 +1"),TEXT("三周目  ·  诅咒、敌盾 +1、敌攻 +1、换货 15 金")};
     const bool CanChange=F.Unlocked>0 && Hit({0,793},550,38,A::Difficulty,1);
     if(F.Unlocked>0) B.Label(FString::Printf(TEXT("‹    %s    ›"),Levels[F.Level]), {0,793},17,CanChange?Gold:Pearl,690);
     for(int32 K=0;K<2;K++){

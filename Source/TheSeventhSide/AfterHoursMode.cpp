@@ -460,6 +460,7 @@ void AAfterHoursMode::Tick(float Dt){
         UpdateRoom(Dt);
         SyncHeap();
         TickTrial();
+        if(TwinAge>=0 && !Floor.Route.bCombat) TickTwin(); // The fight was left halfway through a copy.
         UpdateDisplay(PC,Dt);
         return;
     }

@@ -19,11 +19,12 @@ namespace DiceTable
         static int32 LookOf(int32 Rival,bool bGuard){return FirstLook+2*Rival+int32(bGuard);}
         static bool Is(int32 Kind){return Kind>=FirstLook && Kind<FirstLook+2*Rivals;}
         // Stage is the map zone 0..2 within the layer, below zero for the very
-        // first fight. Old keeps the bosses of a run begun before the late cast.
-        static int32 CountFor(int32 Rival,int32 Layer,bool bOld=false);
-        static FRivalDie Get(int32 Rival,int32 Layer,int32 Stage,int32 Slot,int32 Round=1,bool bOld=false);
+        // first fight. Mild keeps the numbers of a run begun before the first
+        // two layers were raised. Old also keeps the bosses of a run begun before the late cast.
+        static int32 CountFor(int32 Rival,int32 Layer,bool bOld=false,bool bMild=false);
+        static FRivalDie Get(int32 Rival,int32 Layer,int32 Stage,int32 Slot,int32 Round=1,bool bOld=false,bool bMild=false);
         // Zero where the layer's usual life applies.
-        static int32 LifeOf(int32 Rival);
+        static int32 LifeOf(int32 Rival,bool bMild=false);
         // The one line a player needs when the numbers change between rounds.
         static const TCHAR* Habit(int32 Rival);
     };

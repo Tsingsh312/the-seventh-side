@@ -135,6 +135,10 @@ void AAfterHoursHUD::DrawCombat(AAfterHoursMode& G)
         return V(-150+Index*FMath::Min(34.,214./FMath::Max(1,Count-1)),Y);
     };
     const C Threatening(1,.44f,.25f);
+    // Dice whose pips the opponent's rule has struck out go grey in the row.
+    const auto Law=F.Law();
+    const int32 Muted=ShowHand && F.Gate<0 && (Law==ERivalLaw::Erase || Law==ERivalLaw::Shade)?P.LawMask:0;
+    const FIntPoint Answer=F.Foe();
     auto Ribbon=[&](bool Enemy,const TArray<int32>& Values){
         const float Y=Enemy?36:864;
         const bool Complete=Enemy?Threat:ShowHand;
@@ -145,7 +149,7 @@ void AAfterHoursHUD::DrawCombat(AAfterHoursMode& G)
             const V Tile=SlotAt(I,Y,Count);
             const int32 N=Values.IsValidIndex(I)?Values[I]:0;
             const bool Locked=!Complete && G.Keeps.Contains(I);
-            const bool Disabled=!Enemy && (P.DisabledMask&(1<<I));
+            const bool Disabled=!Enemy && ((P.DisabledMask|Muted)&(1<<I));
             const bool Dimmed=!Enemy && Cue && Cue->Slot!=I && !(Cue->Targets&(1<<I));
             const bool InSet=!Enemy && Complete && !Disabled && P.ComboRow>0 && !(P.IsolatedMask&(1<<I));
             const bool Guard=Enemy?R.EnemyGuard(I):ShowHand && F.Gate<0 && F.Hand.Guard(R.Bag,I);
@@ -155,7 +159,7 @@ void AAfterHoursHUD::DrawCombat(AAfterHoursMode& G)
                 const C Tint=Disabled||Dimmed?Mist.CopyWithNewOpacity(.36f):Guard?Ice:Enemy?Threatening:Gold;
                 B.Mark(E::Halo,Tile,64,Shade);
                 if(!Enemy && InSet && !Cue) B.Mark(E::Halo,Tile,48,(Guard?Ice:Gold).CopyWithNewOpacity(.35f));
-                B.Face(N,Tile,Pip+Pulse*6,Tint);
+                if(Enemy || !F.Hand.Slots.IsValidIndex(I) || !R.Bag[F.Hand.Slots[I]].bCursedLocked) B.Face(N,Tile,Pip+Pulse*6,Tint);
                 if(!Disabled && !Dimmed && (Locked||(!Enemy && Ready && G.Keeps.Contains(I))))
                     B.Bar(Tile+V(0,Pip*.5f+4.5f),Pip*.66f,3,Guard?Ice:Gold,1.5f);
             }else B.Mark(E::Plate,Tile,Pip-3,B.Mist.CopyWithNewOpacity(.32f));
@@ -169,10 +173,11 @@ void AAfterHoursHUD::DrawCombat(AAfterHoursMode& G)
             // Two sums, nothing else to read: what strikes and what goes up.
             const float Size=Flare?35.f:30.f;
             B.FloatingMark(E::Sword,Incoming,Size,Threatening);
-            B.FloatingLabel(FString::FromInt(F.Incoming),Incoming+V(33,0),Flare?30:26,Threatening,46);
-            if(F.RivalGuard){
+            const C Blow=Answer.X<F.Incoming?Ice:Answer.X>F.Incoming?Red:Threatening;
+            B.FloatingLabel(FString::FromInt(Answer.X),Incoming+V(33,0),Flare?30:26,Blow,46);
+            if(F.RivalGuard || Answer.Y){
                 B.FloatingMark(E::Shield,Incoming+V(82,0),Size-2,Ice);
-                B.FloatingLabel(FString::FromInt(F.RivalGuard),Incoming+V(114,0),Flare?30:26,Ice,46);
+                B.FloatingLabel(FString::FromInt(Answer.Y),Incoming+V(114,0),Flare?30:26,Ice,46);
             }
             return;
         }
@@ -189,7 +194,7 @@ void AAfterHoursHUD::DrawCombat(AAfterHoursMode& G)
     B.FloatingLabel(FString::Printf(TEXT("第 %d 轮"),D.Round),{324,36},18,Mist);
     B.Coins({396,36},20,Gold);
     B.FloatingLabel(FString::FromInt(R.Gold),{416,36},20,Gold,52,0);
-    Button({486,36},76,A::Bag,0,E::Die,FString::FromInt(R.Bag.Num()));
+    Button({486,36},76,A::Bag,0,E::Die,FString::FromInt(R.Bag.Num()-int32(Score && F.CopyInAir(Left))));
     const bool Help=Over({541,36},50,50,A::Help);
     B.FloatingLabel(TEXT("?"),{541,Help?34.:36.},Help?27:24,Help?Gold:Paper,46,.5f,Help?1.f:0.f);
 
@@ -239,6 +244,22 @@ void AAfterHoursHUD::DrawCombat(AAfterHoursMode& G)
         V Source;
         if(Die) Source=Centers[Cue->Slot];
         else if(Relay) Source=BagIcon;
+        else if(Cue->Kind==FProcCue::Law){
+            // The opponent's rule is never spelled out. Whichever number it
+            // moved flares, and lines run to the dice it touched.
+            const V Blade=Incoming+V(16,0), Ward=Incoming+V(98,0), Own(178,864);
+            const bool Mine=P.Dock || P.Shed;
+            Source=Mine || P.Threat || !P.Ward?Blade:Ward;
+            const float Beat=FMath::Sin(PI*Phase);
+            const auto Flare=[&](V At,C Tint){
+                B.Mark(E::Halo,At,150,Tint.CopyWithNewOpacity(.55f*Beat));
+                B.Burst(At,Tint,Phase*1.4f,62);
+            };
+            if(P.Threat) Flare(Blade,P.Threat>0?Red:Ice);
+            if(P.Ward) Flare(Ward,Ice);
+            if(P.Dock) Flare(Own,P.Dock>0?Red:Gold);
+            if(P.Shed) Flare(Defense,P.Shed>0?Red:Ice);
+        }
         else if(!Gear || !GearArt::FindCueIcon(B,R,Cue->Gear,Source)) return;
         for(int I=0;I<Total;++I){
             if(G.Dice[I]->bHiddenInGame) continue;
@@ -256,6 +277,7 @@ void AAfterHoursHUD::DrawCombat(AAfterHoursMode& G)
         for(int I=0;I<Total;++I) if(Cue->Targets&(1<<I))
             ProcTrail(B,Source,Centers[I],Phase,G.bTrails,Occupied);
 
+        if(Cue->Kind==FProcCue::Law){TurnMarks();return;}
         // A die that recuts itself needs no caption: every new face is held up.
         if(Die && Cue->Shifts.Num()){
             const float Cut=AAfterHoursMode::FFaceShow::CutTime(Cue->Step());
@@ -316,7 +338,7 @@ void AAfterHoursHUD::DrawCombat(AAfterHoursMode& G)
         const FString Name=Named?R.Bag[F.Hand.Slots[I]].Name():FString();
         const bool Snared=Assigned && F.Cable==I;
         const int32 Marks=1+int32(Snared);
-        const double Tag=Named?FMath::Min(80.,B.Pen.Width(Name,16*B.L.S)/B.L.S+8.):0.;
+        const double Tag=Named?FMath::Min(86.,B.Pen.Width(Name,15*B.L.S)/B.L.S+13.):0.;
         const double Width=Tag+23*Marks+14;
         const V Extent(Width*.5,15);
         const V Below(0,Occupied[I].Max.Y-Pos.Y+17);
@@ -337,7 +359,7 @@ void AAfterHoursHUD::DrawCombat(AAfterHoursMode& G)
         if(Snared){B.FloatingMark(E::Hold,Point,23,Red);Point.X+=23;}
         if(Assigned){B.FloatingMark(Disabled?E::Close:Guard?E::Shield:E::Sword,Point,22,Color);Point.X+=23;}
         if(Choosing&&!Kept){B.FloatingMark(E::Reroll,Point,21,Mist);Point.X+=23;}
-        if(Named) B.FloatingLabel(Name,Point+V(Tag*.5-13,0),16,B.Tier(FFloorDie::TierOf(R.Bag[F.Hand.Slots[I]].Kind)),Tag-2);
+        if(Named) B.FloatingLabel(Name,Point+V(Tag*.5-9,0),16,B.Tier(FFloorDie::TierOf(R.Bag[F.Hand.Slots[I]].Kind)),Tag);
     }
     if(Player && G.GlowHover>=0 && F.DiePress.Slot<0){
         const auto& Die=R.Bag[F.Hand.Slots[G.GlowHover]];
@@ -345,10 +367,12 @@ void AAfterHoursHUD::DrawCombat(AAfterHoursMode& G)
         const double U=FMath::Clamp(Center.X,-373.,373.);
         const V Tip(U,Center.Y<480?Center.Y+118:Center.Y-118);
         if(Die.Kind || Die.Faces!=TEXT("123456")){
+            const int32 Tier=FFloorDie::TierOf(Die.Kind);
             B.Bar(Tip,420,82,Ink);
             const int32 Only=FFloorDie::OwnerOf(Die.Kind);
-            B.Label(Die.Name()+(Only<0?FString():TEXT("    ")+FString(FFloorHeroes::Name(Only))),
-                Tip-V(0,25),17,B.Tier(FFloorDie::TierOf(Die.Kind)),400);
+            if(Die.bCursedLocked) B.Label(Die.Name(),Tip-V(0,25),17,Red,400);
+            else B.Label(Die.Name(),Tip-V(0,25),19,B.Tier(Tier),300);
+            if(Only>=0) B.Label(FFloorHeroes::Name(Only),Tip+V(196,-26),14,Mist,96,1.f);
             B.Description(Die.Kind==14 && F.Hand.bTimeUsed?TEXT("本局已用"):Die.Info(),Tip+V(0,11),17,Paper,400);
         }
     }
@@ -372,6 +396,10 @@ void AAfterHoursHUD::DrawCombat(AAfterHoursMode& G)
             Impact(Defense,Strike.Blocked,-1,Ice,E::Shield,CounterHit);
             Impact(Self,Strike.HpLoss,-1,Red,E::Heart,CounterHit);
             if(Strike.ShieldGrant) B.Burst(FoeCrest,Ice,(ImpactAge-RaiseShield)/.42f,58);
+        }
+        if(const float Copy=F.Copying(Left);Copy>=0 && F.CopySlot<Total){
+            B.Burst(Centers[F.CopySlot],Gold,Copy/.42f,float(Occupied[F.CopySlot].GetExtent().GetMax())+30.f);
+            B.Burst({474,36},Gold,(Copy-Clock::CopyLand)/.22f,58);
         }
         // A growing die is held up on its own while the raised face is recut.
         float Age=0;

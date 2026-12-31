@@ -73,7 +73,7 @@ namespace FloorDice
         {TEXT("星门"), TEXT("123456"), TEXT("它在场且这轮只重掷一颗骰子时，那颗翻到得分最高的一面。")},
         {TEXT("天穹"), TEXT("123456"), TEXT("顺子或五条额外获得 16 点格挡。")},
         #include "SignatureDice.inl"
-        {TEXT("我独自升级"), TEXT("112234"), TEXT("落单计分时，点数按三倍计入攻击，随机一面永久 +3。这一击打死敌人则 +8。最高 60。")},
+        {TEXT("我独自升级"), TEXT("112234"), TEXT("落单计分时，随机一面永久 +3。这一击打死敌人则 +8。最高 60。")},
         {TEXT("储液罐"), TEXT("123456"), TEXT("重掷前随机改变三面和液色。1% 概率六面全变 6，之后不再变化。")},
         {TEXT("余烬芯"), TEXT("122345"), TEXT("计分时格挡 +4，达到 4 点清除 1 层减益。保留它可留下全部余盾。")},
         {TEXT("焊锡块"), TEXT("223346"), TEXT("顺子或对子把最低点补到均值。与另一颗火骰同场时，两颗的点数之和再攻击一次。")},
@@ -84,7 +84,7 @@ namespace FloorDice
         {TEXT("压舱石"), TEXT("112566"), TEXT("常规重掷不会降低它的点数。石之门重掷时留在原处。")},
         {TEXT("无潮港罗盘"), TEXT("133456"), TEXT("这轮最多重掷两次。重掷后点数没变时，顺时针翻到下一面。")},
         {TEXT("暗箱格"), TEXT("123346"), TEXT("有同点骰子时，取其中最高的点数，按同点骰子的颗数生成虚影攻击。")},
-        {TEXT("裁片刀"), TEXT("233446"), TEXT("达到 4 点时，攻击 +6，再把一半攻击转为穿透伤害。裁掉虚影时，改为攻击 +12。")},
+        {TEXT("裁片刀"), TEXT("233446"), TEXT("达到 4 点时，攻击 +6，并让一半攻击无视敌人护盾。暗箱格同时生效时，+6 改为 +12。")},
         {TEXT("显影夹"), TEXT("224455"), TEXT("连续两轮打出同一组合，再得一次基础组合奖励。清除 1 层噪点，攻击 +2。")},
         {TEXT("第七张底片"), TEXT("111566"), TEXT("这颗骰子落单计分时，伤害翻倍。每轮限一次。")},
         {TEXT("火剪"), TEXT("123456"), TEXT("点数计入攻击。")}, // 114
@@ -270,7 +270,7 @@ int32 FFloorDie::TierOf(int32 Kind)
 {
     if(Kind<0 || Kind>=Count) return 0;
     if(Kind>=100){
-        static constexpr int32 Tiers[]={2,2,1,1,2,3,1,1,2,2,1,1,2,3,
+        static constexpr int32 Tiers[]={3,2,1,1,2,3,1,1,2,2,1,1,2,3,
             0,0,0,0,0,0, 0,1,2,1,2,2,2,2,1,2};
         static_assert(100+UE_ARRAY_COUNT(Tiers)==Count);
         return Tiers[Kind-100];
@@ -285,10 +285,25 @@ int32 FFloorDie::TierOf(int32 Kind)
     return Kind<=2 || Kind==10 ? 0 : 1;
 }
 
-const TCHAR* FFloorDie::TierName(int32 Kind)
+// Which layer has to be cleared before a die joins the pool. Every step brings
+// each hero one whole build and the shared dice that go with it.
+int32 FFloorDie::StageOf(int32 Kind)
 {
-    static const TCHAR* const Names[]={TEXT("基础"),TEXT("精制"),TEXT("稀有"),TEXT("传说")};
-    return Names[TierOf(Kind)];
+    switch(Kind){
+    // 摸空骰袋, and one of: 换岗轮转 / 凑七锚定 / 重投微调
+    case 11: case 12: case 29: case 45: case 120: case 121: case 122: case 123: case 127: case 128:
+    case 51: case 53: case 54: case 59: case 103:
+    case 71: case 73: case 77: case 79: case 81:
+    case 87: case 89: case 93: case 95: case 99: return 1;
+    // 留白控场, 重投海啸, 跨职改写, and one of: 残火护盾 / 吃水抗锁 / 虚影收割
+    case 15: case 20: case 35: case 36: case 42: case 101:
+    case 102: case 104: case 105:
+    case 106: case 107: case 108:
+    case 110: case 111: case 112: case 113: return 2;
+    // The awkward ones, for someone who already knows the rest.
+    case 9: case 44: case 129: case 56: case 124: case 109: case 125: case 126: return 3;
+    default: return 0;
+    }
 }
 
 FFloorDie::FFloorDie(int32 InKind)
@@ -296,10 +311,10 @@ FFloorDie::FFloorDie(int32 InKind)
       Faces(FloorDice::Catalogue[Kind].Faces)
 {}
 
-FString FFloorDie::Name() const { return FString(FloorDice::Catalogue[Kind].Name)+(bCopy?TEXT(" 复制"):TEXT("")); }
+FString FFloorDie::Name() const { if(bCursedLocked) return TEXT("诅咒骰"); return FString(FloorDice::Catalogue[Kind].Name)+(bCopy?TEXT(" 复制"):TEXT("")); }
 FString FFloorDie::Info() const
 {
-    if(bCursedLocked) return TEXT("诅咒锁定，不能改面、移除或计分。");
+    if(bCursedLocked) return TEXT("六面空白，可重掷。不计分，不能改面或移除。");
     if(Kind==FloorDice::Flask && Liquid<0) return Faces==TEXT("666666")?TEXT("六面全为 6。底液变清，不再跳动。"):TEXT("重掷不再变面。底液变清，不再跳动。");
     return FloorDice::Catalogue[Kind].Info;
 }
@@ -318,7 +333,7 @@ FString FFloorDie::FaceList(const FString& Numbers)
     }
     return Out;
 }
-FString FFloorDie::Label() const { return Name()+TEXT("  ")+FaceList(Faces); }
+FString FFloorDie::Label() const { if(bCursedLocked) return Name(); return Name()+TEXT("  ")+FaceList(Faces); }
 bool FFloorDie::HasFace(int32 Value) const
 {
     int32 Index;
@@ -358,6 +373,13 @@ int32 FFloorHand::GuardsOf(const TArray<FFloorDie>& Bag,TConstArrayView<int32> I
     int32 Mask=0;
     for(int32 I=0;I<Ids.Num();++I) if(FFloorDie::Guards(Bag[Ids[I]].Kind)) Mask|=1<<I;
     return Mask;
+}
+
+int32 FFloorHand::LastRow(const TArray<FFloorDie>& Bag) const
+{
+    if(PrevSlots.IsEmpty() || PrevSlots.Num()!=PrevValues.Num()) return INDEX_NONE;
+    for(int32 Id:PrevSlots) if(!Bag.IsValidIndex(Id)) return INDEX_NONE;
+    return FloorDice::LiveRow(Bag,PrevSlots,PrevValues);
 }
 
 int32 FFloorHand::Extend(int32 Id)
@@ -561,7 +583,7 @@ TArray<FFloorMod> FFloorHand::CollectMods(const TArray<FFloorDie>& Bag,int32 Sou
             break;
         case Gate:
             if(const int32 Solo=SignatureRules::SingleThrow(Rerolled);Solo!=INDEX_NONE)
-                for(int32 N=1;N<=6;N++) Add(Kind,Solo,N);
+                for(int32 N=1;N<=FFloorDie::MaxFace;++N) Add(Kind,Solo,N);
             break;
         default: break;
         }
@@ -617,9 +639,10 @@ int64 FFloorResult::Rank(int32 EnemyHP,int32 Shield,int32 Incoming) const
 {
     const int32 Net=FMath::Max(0,Attack-Shield)+Pierce;
     const bool Lethal=EnemyHP>0 && Net>=EnemyHP;
-    const int32 Useful=Lethal?EnemyHP:Net+FMath::Min(Block,Incoming);
+    // Damage kept off the player, less whatever shield the hand hands the enemy.
+    const int32 Useful=Lethal?EnemyHP:Net+Incoming-FMath::Max(0,FMath::Max(0,Incoming+Threat)-Block)-Ward;
     // One useful point beats all surplus pips, and a kill precludes retaliation.
-    return (Lethal?(int64(1)<<60):0)+(int64(Useful)<<30)+Attack+Pierce+Block;
+    return (Lethal?(int64(1)<<60):0)+int64(Useful)*(int64(1)<<30)+Attack+Pierce+Block;
 }
 
 FFloorChain FFloorHand::AutoMods(const TArray<FFloorDie>& Bag,int32 Hero,TConstArrayView<int32> Gear,
@@ -918,7 +941,7 @@ void FFloorHand::ScoreRelics(const TArray<FFloorDie>& Bag,int32 Hero,TConstArray
         if(Lowest==INDEX_NONE || V[I]<V[Lowest]) Lowest=I;
         const int32 Id=Kind(I);
         if(Id==LoneLevel && (Out.IsolatedMask&(1<<I))){
-            Out.Attack+=2*V[I];
+
             // A die with every face at the top neither grows nor lights up.
             for(const TCHAR Face:Bag[Slots[I]].Faces) if(Face-'0'<FFloorDie::MaxFace){Note(Id);break;}
         }

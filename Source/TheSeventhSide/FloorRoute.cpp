@@ -338,8 +338,9 @@ namespace DiceTable
     {
         const ERoom Room=Map[Current].Type;
         if(Room==ERoom::Boss){NextLayer();return;}
-        if(Room!=ERoom::Fight && Room!=ERoom::Elite && Room!=ERoom::Recycle && Room!=ERoom::Shop)
+        if(!bRoomPaid && Room!=ERoom::Fight && Room!=ERoom::Elite && Room!=ERoom::Recycle && Room!=ERoom::Shop)
             DropGear(true,Room==ERoom::Cache);
+        bRoomPaid=true;
         ShowMap(Result);
     }
 
@@ -347,7 +348,9 @@ namespace DiceTable
     {
         Menu(LayerName(),Result);
         Destinations=Map[Current].Next;
+
         for(int32 Id:Destinations) Add(RoomLabel(Id),EAction::Next,Id);
+        if(CanReturn()) Add(TEXT("返回当前节点"),EAction::Back);
         if(Bandages && HP<90) Add(TEXT("使用绷带    生命 +8"),EAction::UseBandage);
     }
 
@@ -378,7 +381,12 @@ namespace DiceTable
         if(Route.Layer==1 && Route.Fights==1) return 24;
         // Ordinary zones, elite and boss. Shields replace part of the old HP.
         static constexpr int32 Life[3][5]={{34,38,42,54,78},{60,68,76,98,138},{54,58,62,76,105}};
-        const int32 Own=Route.bOldCast?0:FRivalDie::LifeOf(Route.Rival());
+        const int32 Own=Route.bOldCast?0:FRivalDie::LifeOf(Route.Rival(),Route.bOldRoads);
+        // The first two layers ask for a hand that fits together. A run saved
+        // before that finishes its layer on the old numbers.
+        static constexpr int32 Firm[2][5]={{52,64,75,94,158},{60,69,78,100,140}};
+        if(!Own && !Route.bOldRoads && Route.Layer<3)
+            return Firm[Route.Layer-1][Route.Enemy==4?4:FFloorRoute::IsElite(Route.Enemy)?3:Route.Stage];
         return Own?Own:Life[Route.Layer-1][Route.Enemy==4?4:FFloorRoute::IsElite(Route.Enemy)?3:Route.Stage];
     }
 
@@ -411,9 +419,14 @@ namespace DiceTable
         const int32 Hurt=HP;
         if(Gear.Contains(FFloorGear::Tincture)) HP=FMath::Min(90,HP+3);
         if(Enemy==4){
+            // What this unlocks is already in the pool for the reward below.
+            const int32 Fresh=Awaiting();
+            Opened=FMath::Max(Opened,Layer);
+            Shared=FMath::Max(Shared,Layer);
+            Unveiled=Fresh;
             if(Layer==3){
                 bWon=bEnded=true;
-                Menu(TEXT("三层通关"),FString::Printf(TEXT("%d 站    %d 胜    生命 %d"),TotalNodes(),Wins,HP));
+                Menu(TEXT("三层通关"),FString::Printf(TEXT("%d 站    %d 胜    生命 %d"),TotalNodes(),Wins,HP)+(Fresh?FString::Printf(TEXT("    解锁 %d 种骰子"),Fresh):FString()));
             }else{
                 // Rest, one piece of equipment and a legend. Only the die is a choice.
                 HP=FMath::Min(90,HP+18);
@@ -430,8 +443,8 @@ namespace DiceTable
     void FFloorRoute::NextLayer()
     {
         ++Layer;
-        bLegacyMap=bFewShops=bOldCast=false;
-        BeginLayer();
+        bLegacyMap=bFewShops=bOldCast=bOldRoads=false;
+        BeginLayer(true);
     }
 
     void FFloorRoute::Offer(int32 Kind)
@@ -460,6 +473,9 @@ namespace DiceTable
     void FFloorRoute::Enter(int32 Id)
     {
         if(Current==INDEX_NONE ? Id!=Entrance : !Destinations.Contains(Id)) return;
+        bRoomPaid=false;
+        RoomChoices.Reset();
+        RoomOptions.Reset();
         Current=Id;
         Trail.Add(Id);
         Nodes=Trail.Num();
@@ -544,9 +560,9 @@ namespace DiceTable
     void FFloorRoute::Lounge()
     {
         WorkLeft=0;
-        Menu(TEXT("休息室"),TEXT("恢复生命或整理骰组。"));
+        Menu(TEXT("休息室"),TEXT("休息或找工匠，二选一。"));
         Add(FString::Printf(TEXT("休息    生命 +%d"),FMath::Min(14,90-HP)),EAction::Rest,14);
-        if(Bag.ContainsByPredicate(FloorRooms::Untouched)) Add(TEXT("打磨    单面 ±1"),EAction::Upgrade,int32(EWork::Rest));
+        if(Bag.ContainsByPredicate(FloorRooms::Untouched)) Add(TEXT("工匠    一面改成 1–6 点"),EAction::Upgrade,int32(EWork::Artisan));
     }
 
     void FFloorRoute::Recycle()
@@ -591,7 +607,7 @@ namespace DiceTable
         Menu(Head,Work==EWork::Artisan || Work==EWork::Prize?FString(TEXT("任选一面改为 1–6 点，每颗限 1 次。")):
             FString::Printf(TEXT("选 %d 颗骰子，单面 ±1，每颗限 1 次。"),WorkLeft));
         ListBag(EAction::PickDie);
-        if(Work==EWork::Rest) Add(TEXT("返回"),EAction::Back,3);
+        if(Work==EWork::Rest || Map[Current].Type==ERoom::Rest) Add(TEXT("返回"),EAction::Back,3);
         else Add(TEXT("结束改造"),EAction::Skip);
     }
 
@@ -680,7 +696,9 @@ namespace DiceTable
             Offer(Deal.Draw(EPool::Elite));
         }else if(Wins==1){
             Menu(TEXT("值夜人的礼物"),TEXT(""));
-            Offer(27); Offer(28); Offer(3);
+            // Three shared dice, different in every run.
+            FDeal Deal(*this,Loot);
+            for(int32 I=0;I<3;++I) Offer(Deal.Draw(EPool::Common));
         }else{
             Menu(EnemyName()+TEXT(" · 战利品"),TEXT(""));
             if(Wins==2){
@@ -704,7 +722,7 @@ namespace DiceTable
                 if(Mementos&2) Offer(20);
             }
         }
-        if(Enemy==4) Note=TEXT("选完进入下一层");
+        if(Enemy==4) Note=(Unveiled?FString::Printf(TEXT("解锁 %d 种骰子    "),Unveiled):FString())+TEXT("选完进入下一层");
         else Healed=Gear.Contains(FFloorGear::Tincture)?3:0;
         Note=FString::Printf(TEXT("金币 +%d"),VictoryGold())+(Healed?FString::Printf(TEXT("    生命 +%d"),Healed):FString())+(Note.IsEmpty()?FString():TEXT("    ")+Note);
         Add(TEXT("跳过"),EAction::Skip);
@@ -751,7 +769,10 @@ namespace DiceTable
         case EAction::PayRemove:
             if(InShop() && Bag.Num()>MinBag) Recycle();
             break;
-        case EAction::Next: Enter(C.A); break;
+        case EAction::Next:
+            if(AtEntrance() && C.A==Entrance) BeginFight(Map[Entrance].Rival);
+            else Enter(C.A);
+            break;
         case EAction::Copy:
         case EAction::Take:
             if(!CanAcquire(C.A) && !(bLegacyMap && AcceptsKind(C.A) && !FFloorDie::Active(C.A))) return;
@@ -768,6 +789,7 @@ namespace DiceTable
             if(Prize){Workshop(EWork::Prize);break;}
             [[fallthrough]];
         case EAction::FinishTrial:
+            if(Map[Current].Type!=ERoom::Boss) SwapRoom();
             Leave(TEXT(""));
             break;
         case EAction::Bandage:
@@ -887,7 +909,10 @@ namespace DiceTable
             break;
         }
         case EAction::Back:
-            if(C.A==3 && Map[Current].Type==ERoom::Rest) Lounge();
+            if(IsMap() && CanReturn()){
+                Menu(TEXT(""),TEXT(""));
+                SwapRoom();
+            }else if(C.A==3 && Map[Current].Type==ERoom::Rest) Lounge();
             else if(C.A==2 && InShop()) Shop();
             else if(C.A==1) Recycle();
             else Workshop(Work,WorkLeft);

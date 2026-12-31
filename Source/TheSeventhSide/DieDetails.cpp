@@ -48,10 +48,11 @@ void AAfterHoursHUD::DrawDisplay(AAfterHoursMode& G)
         B.FloatingMark(Defense?I::Shield:I::Sword,{U,241},37,Accent);
         const int32 Only=FFloorDie::OwnerOf(Die.Kind);
         if(Only>=0) B.FloatingLabel(FFloorHeroes::Name(Only),{U,279},17,B.Mist,300);
-        B.FloatingLabel(Die.Name(),{U,317},33,B.Tier(FFloorDie::TierOf(Die.Kind)),370);
-        FacesRow(Die,{U,388},44,Top);
+        if(Die.bCursedLocked) B.FloatingLabel(Die.Name(),{U,317},33,B.Red,370);
+        else B.DieName(Die.Name(),FFloorDie::TierOf(Die.Kind),{U,317},33,370);
+        if(!Die.bCursedLocked) FacesRow(Die,{U,388},44,Top);
         const bool Spent=Die.Kind==101 && Die.Liquid<0;
-        const FString Rule=Die.bCursedLocked?FString(TEXT("诅咒骰 · 不可改面、不可移除、不计分")):
+        const FString Rule=Die.bCursedLocked?Die.Info():
             Spent?FString(TEXT("储液罐变面停用 · 重掷保留当前六面")):Die.Info();
         B.Description(Rule,{U,Die.bArtisanModified?451.:466.},21,Die.bCursedLocked?B.Red:Paper,385);
         if(Die.bArtisanModified) B.FloatingLabel(TEXT("已重刻 · 不可再次重刻"),{U,504},17,Jade,385);

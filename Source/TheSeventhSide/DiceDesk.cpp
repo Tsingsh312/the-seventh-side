@@ -15,7 +15,6 @@ int32 FFloorPlay::StageCount() const
     case EDesk::Pile: return Route.Bag.IsValidIndex(PickedBag())?1:0;
     case EDesk::Carve: return 1;
     case EDesk::Swap: return 2;
-    case EDesk::Trial: return 5;
     case EDesk::Bag: return 1+FMath::Clamp(Route.Bag.Num()-Page*BagPage,0,BagPage);
     default: return 0;
     }
@@ -37,7 +36,6 @@ FStageDie FFloorPlay::Stage(int32 Index) const
         }
         return {Die,{Pair?(Index?245.:-245.):-248.,Pair?322.:410.},Pair?188.f:238.f};
     }
-    case EDesk::Trial: return {R.TrialDie(Index),{(Index-2)*184.,385},116};
     case EDesk::Bag:
         if(!Index) return {R.Bag[FMath::Clamp(BagLook,0,R.Bag.Num()-1)],{310,292},188};
         return {R.Bag[Page*BagPage+Index-1],BagCell(Index-1),47};
@@ -105,6 +103,7 @@ bool AAfterHoursMode::DeskAction(EFloorAction Action,int32 Arg)
             DeskCleared=Time;
             Chime(293.66f,.05f);
         }else if(Screen==EDesk::Pile && R.Bag.IsValidIndex(Arg)){
+            if(R.Bag[Arg].bArtisanModified && (R.FindOption(E::PickDie)>=0 || R.FindOption(E::TradeWith)>=0)) return true;
             const int32 Before=Floor.PickedBag();
             if(R.PendingRemoval()>=0 && Arg!=R.PendingRemoval()){
                 // A checkpoint may resume after the old confirmation prompt.
@@ -169,6 +168,10 @@ void AAfterHoursMode::DeskPress()
         }
         return;
     }
+    if(Screen==EDesk::Trial){
+        ToggleTrial(PointedDie(FTrialThrow::Count));
+        return;
+    }
     if(Screen==EDesk::Pile){
         const int32 Index=HeapUnderPointer();
         if(Index>=0){
@@ -179,9 +182,8 @@ void AAfterHoursMode::DeskPress()
     }
 }
 
-int32 AAfterHoursMode::HeapUnderPointer() const
+int32 AAfterHoursMode::PointedDie(int32 Count) const
 {
-    if(!bHeapShown) return INDEX_NONE;
     auto* PC=GetWorld()->GetFirstPlayerController();
     FVector Origin,Ray;
     if(!PC || !PC->DeprojectScreenPositionToWorld(Pointer.X,Pointer.Y,Origin,Ray)) return INDEX_NONE;
@@ -189,7 +191,7 @@ int32 AAfterHoursMode::HeapUnderPointer() const
     const FBox Box(FVector(-Half*1.12),FVector(Half*1.12));
     float Nearest=1.f;
     int32 Found=INDEX_NONE;
-    for(int32 I=0;I<HeapOut;++I){
+    for(int32 I=0;I<Count && I<Heap.Num();++I){
         if(Heap[I]->bHiddenInGame) continue;
         const FTransform& Pose=Heap[I]->GetComponentTransform();
         const FVector Local=Pose.InverseTransformPosition(Origin);
@@ -294,6 +296,7 @@ void AAfterHoursMode::SyncHeap()
             if(HeapPrints[I]!=R.Bag[I].Faces) DressDeskDie(Heap[I],R.Bag[I]);
             HeapPrints[I]=R.Bag[I].Faces;
         }else if(DressDie(Heap[I],R.Bag[I].Faces,R.Bag[I].Kind,EDieGlaze::Neutral,HeapPrints[I])) HeapPrints[I]=R.Bag[I].Faces;
+        for(int32 Section:{1,2}) if(Heap[I]->GetProcMeshSection(Section)) Heap[I]->SetMeshSectionVisible(Section,!R.Bag[I].bCursedLocked);
         if(R.Bag[I].Kind==101) UDiveWater::SetVariant(Heap[I],R.Bag[I].Liquid);
     }
     while(HeapOut<Prepared && Time>=HeapStart+.04f*HeapOut) DropHeapDie(HeapOut++);

@@ -61,28 +61,50 @@ void BuildDieRim(UProceduralMeshComponent* Glow,UProceduralMeshComponent* Die,
     }
     Glow->SetProcMeshSection(0,Rim);
 }
+
+UProceduralMeshComponent* AttachGlow(UProceduralMeshComponent* Die,UMaterialInterface* Finish)
+{
+    auto* Glow=NewObject<UProceduralMeshComponent>(Die->GetOwner());
+    Glow->SetupAttachment(Die);
+    Glow->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Glow->SetGenerateOverlapEvents(false);
+    Glow->SetCanEverAffectNavigation(false);
+    Glow->SetCastShadow(false);
+    Glow->SetAffectDynamicIndirectLighting(false);
+    Glow->SetAffectDistanceFieldLighting(false);
+    Glow->SetVisibleInRayTracing(false);
+    Glow->SetHiddenInGame(true);
+    Glow->SetMaterial(0,UMaterialInstanceDynamic::Create(Finish,Glow));
+    Glow->RegisterComponent();
+    return Glow;
+}
 }
 
 void AAfterHoursMode::CreateKeepGlows()
 {
     auto* Finish=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Dream/M_KeepGlow.M_KeepGlow"));
-    auto Attach=[&](UProceduralMeshComponent* Die){
-        auto* Glow=NewObject<UProceduralMeshComponent>(Die->GetOwner());
-        Glow->SetupAttachment(Die);
-        Glow->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Glow->SetGenerateOverlapEvents(false);
-        Glow->SetCanEverAffectNavigation(false);
-        Glow->SetCastShadow(false);
-        Glow->SetAffectDynamicIndirectLighting(false);
-        Glow->SetAffectDistanceFieldLighting(false);
-        Glow->SetVisibleInRayTracing(false);
-        Glow->SetHiddenInGame(true);
-        Glow->SetMaterial(0,UMaterialInstanceDynamic::Create(Finish,Glow));
-        Glow->RegisterComponent();
-        return Glow;
-    };
-    for(auto& Die:Dice) KeepGlows.Add(Attach(Die));
-    for(auto& Die:OtherDice) RivalGlows.Add(Attach(Die));
+    for(auto& Die:Dice) KeepGlows.Add(AttachGlow(Die,Finish));
+    for(auto& Die:OtherDice) RivalGlows.Add(AttachGlow(Die,Finish));
+}
+
+// The practice dice wear the same rims as the hand in a fight.
+void AAfterHoursMode::SyncTrialGlows()
+{
+    const auto& T=TrialThrow;
+    while(TrialGlows.Num()<FTrialThrow::Count && Heap.IsValidIndex(TrialGlows.Num()))
+        TrialGlows.Add(AttachGlow(Heap[TrialGlows.Num()],KeepGlows[0]->GetMaterial(0)->GetBaseMaterial()));
+    for(int32 I=0;I<TrialGlows.Num();++I){
+        const bool Here=!T.Laid.IsEmpty() && !Heap[I]->bHiddenInGame && !(T.Mask&(1<<I)) && T.TurnAt[I]<0;
+        const bool Hot=T.Hover==I && !T.Mask, Kept=Floor.Route.TrialHeld(I) && !T.bFinal;
+        const uint8 Mode=Here?(Hot?1:0)|(Kept?2:0):0;
+        if(TrialGlowModes[I]==Mode) continue;
+        TrialGlowModes[I]=Mode;
+        TrialGlows[I]->SetHiddenInGame(!Mode);
+        if(!Mode) continue;
+        CastChecked<UMaterialInstanceDynamic>(TrialGlows[I]->GetMaterial(0))->SetVectorParameterValue(TEXT("Glow"),
+            Kept?FLinearColor(36,36,36):FLinearColor(1.8f,2.35f,2.55f));
+        BuildDieRim(TrialGlows[I],Heap[I],Cam->GetActorLocation(),Kept?(Hot?.098:.080):.052);
+    }
 }
 
 // Slot 0 marks the picked die, slot 1 the one under the pointer. The bag has no
