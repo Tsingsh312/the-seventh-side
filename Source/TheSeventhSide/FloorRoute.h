@@ -1,0 +1,160 @@
+#pragma once
+
+#include "FloorDice.h"
+
+namespace DiceTable
+{
+    // The bag stays intact during combat. Its indices only change between encounters.
+    struct FFloorRoute
+    {
+        // The opening bag is also the smallest one a run may shrink to.
+        static constexpr int32 MinBag=4;
+        FRandomStream Random;
+        TArray<FFloorDie> Bag;
+        int32 HP=90, EnemyHP=0, MaxEnemyHP=0, Enemy=0, Cap=10;
+        int32 Fights=0, Wins=0, Bandages=0, Stage=0, Nodes=0;
+        int32 Mementos=0;
+        int32 Layer=1, Difficulty=0, Gold=0, PaidRemovals=0, PriorFights=0, Marks=0;
+        int32 BossId=0, ShopGear=INDEX_NONE, ShopSold=0;
+        TArray<int32> Copies, ShopDice;
+        bool bShopRolled=false, bLegacyMap=false;
+        bool bLegacyRound=false; // Preserve a pre-v4 combat hand until the next deal.
+        int32 Hero=0, PendingGear=INDEX_NONE;
+        TArray<int32> Gear;
+        bool bCombat=false, bEnded=false, bWon=false;
+        FString Title, Note;
+        TArray<FString> Options;
+
+        void Start(int32 Seed,int32 ChosenHero=0,int32 Level=0,int32 StartLayer=1,bool Legacy=false);
+        void Choose(int32 Index);
+        void FinishCombat();
+        static const TCHAR* AreaName(int32 Area);
+        const TCHAR* LayerName() const;
+        const TCHAR* BossName() const;
+        const TCHAR* Flavor() const;
+        static constexpr int32 HandSize() {return FFloorHand::Full;}
+        int32 VictoryGold() const;
+        int32 TotalNodes() const {return Nodes+2*PriorFights-(Layer-1);}
+        FString Progress() const;
+        FString EnemyName() const;
+        FString EnemyHint() const;
+        FString EnemyFaces(int32 Slot) const;
+        // Five, seven or nine dice by layer. Attack and guard belong to the die.
+        int32 EnemyDice() const;
+        bool EnemyGuard(int32 Slot) const;
+        int32 EnemyLook(int32 Slot) const;
+        int32 EnemyKeep(TConstArrayView<int32> Values) const;
+
+        enum class EAction : uint8
+        {
+            Next, Take, Skip, Rest, Bandage, UseBandage,
+            Remove, ConfirmRemove, Draw, Upgrade, PickDie, Tune, Trade, TradeWith, Exchange,
+            Back, Copy, Discover, Open, Dive, Trial, Keep, Retry, FinishTrial,
+            Advance, BuyDie, BuyGear, RerollShop, PayRemove
+        };
+        // How far along the run is, counted in map zones from zero to eight.
+        int32 Depth() const {return FMath::Clamp(3*(Layer-1)+Stage,0,8);}
+        int32 Heat() const {return Fights>1?Depth()/2:0;}
+        int32 FindOption(EAction Action) const;
+        // Models use the same zero-based option index as Choose. White is kind 0.
+        int32 OfferedKind(int32 OptionIndex) const;
+        FFloorDie OfferDie(int32 OptionIndex) const;
+        int32 OfferCount() const;
+        // How a room is laid out on the table. Choices stay the only source of
+        // truth: a screen turns a picked die or face back into an option index.
+        enum class EDesk : uint8 { None, Offer, Pile, Carve, Swap, Trial, Bag, Lounge };
+        EDesk Desk() const;
+        int32 ShownCount() const;
+        FFloorDie ShownDie(int32 OptionIndex) const;
+        int32 OptionForBag(int32 BagIndex) const;
+        int32 OptionFor(EAction Action,int32 A,int32 B) const;
+        int32 PendingRemoval() const;
+        int32 Subject() const {return Selected;}
+        int32 Partner() const {return TradeIndex;}
+        const TArray<int32>& TrialValues() const {return TrialDice;}
+        bool InShopRoom() const {return InShop();}
+        bool TrialHeld(int32 Slot) const {return (HoldMask&(1<<Slot))!=0;}
+        FFloorDie TrialDie(int32 Slot) const {return FFloorDie(Slot<3?0:TrialKind);}
+        // Equal faces share the first index, as they do in the choice list.
+        static int32 FirstFace(const FString& Faces,int32 Index);
+        static FString Recut(FString Faces,int32 Index,int32 Pip);
+        bool AcceptsKind(int32 Kind) const;
+        bool CanAcquire(int32 Kind) const;
+        static int32 CopyLimit(int32 Kind);
+        static int32 WeightPercent(int32 Kind);
+        int32 RemovalPrice() const;
+        int32 ShopPrice(int32 Slot) const;
+        int32 RefreshPrice() const {return Difficulty>=3?15:10;}
+        int32 OptionPrice(int32 Index) const;
+        FString OptionInfo(int32 Index) const;
+        int32 OptionGear(int32 Index) const;
+        static int32 SignatureStyle(int32 Kind);
+
+        enum class ERoom : uint8
+        {
+            Fight, Elite, Rest, Recycle, Aid, Locker, Lost, Workshop, Copier, Diving, Lane, Clock,
+            Cache, Boss, Unknown, Shop, Artisan
+        };
+        // IDs are assigned in topological order at run creation. Only the trail
+        // and the available buttons change when a room is entered.
+        struct FMapNode
+        {
+            int32 Rank, Row, Zone;
+            ERoom Type;
+            int32 Rival;
+            TArray<int32> Next;
+        };
+        TArray<FMapNode> Map;
+        TArray<int32> Trail, Destinations;
+        int32 Entrance=INDEX_NONE, Current=INDEX_NONE;
+        bool IsMap() const {return !Destinations.IsEmpty();}
+        bool CanReach(int32 From,int32 To) const;
+        ERoom VisibleRoom(int32 Id) const;
+        FString RoomLabel(int32 Id) const;
+        static const TCHAR* RoomName(ERoom Room);
+        // Automated table checks open a given room at the current stop.
+        void Rehearse(ERoom Room);
+
+    private:
+        friend struct FRunSnapshot;
+        enum class EWork : uint8 { Rest, Workshop, Prize, Diving, Artisan };
+        struct FChoice { EAction Action; int32 A, B; };
+        TArray<FChoice> Choices;
+        TArray<TBitArray<>> Reachable;
+        FRandomStream Loot, GearRoll;
+        int32 RunSeed=0;
+        int32 EventCount=0;
+        bool bEventGear=false;
+        int32 Defeated=0;
+        int32 Removed=0, WorkLeft=0, Selected=0, TradeIndex=0, LockerKind=0;
+        EWork Work=EWork::Rest;
+        TArray<int32> TrialDice;
+        int32 TrialKind=0, HoldMask=0;
+
+        void Menu(const FString& Heading, const FString& Message);
+        void BeginLayer();
+        void StockShop();
+        void Shop();
+        void GainDie(const FFloorDie& Die);
+        void RecordCraft();
+        bool InShop() const {return Map.IsValidIndex(Current) && Map[Current].Type==ERoom::Shop;}
+        void Add(const FString& Caption, EAction Action, int32 A=0, int32 B=0);
+        void Offer(int32 Kind);
+        void OfferRandom(bool bNewOnly, int32 Exclude=0);
+        void MakeMap(int32 Seed);
+        void Enter(int32 Id);
+        void ShowMap(const FString& Result);
+        int32 DrawGear(int32 Exclude=INDEX_NONE);
+        void DropGear(bool bEvent,bool Guaranteed);
+        void Leave(const FString& Result);
+        void BeginFight(int32 Opponent);
+        void Reward();
+        void Lounge();
+        void Recycle();
+        void ListBag(EAction Action);
+        void Workshop(EWork Mode, int32 Count=1);
+        void PickFace(int32 Index);
+        void StartTrial(int32 Kind);
+        void ShowTrial(bool bFinal);
+    };
+}
