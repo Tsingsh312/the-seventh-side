@@ -2,6 +2,7 @@
 #include "Camera/CameraActor.h"
 #include "GameFramework/PlayerController.h"
 #include "CombatPaint.h"
+#include "StoryText.h"
 #include "ProceduralMeshComponent.h"
 #include "UnrealClient.h"
 
@@ -104,28 +105,34 @@ void AAfterHoursHUD::DrawAtlas(AAfterHoursMode& G)
         const bool Active=Group==K;
         B.FloatingLabel(K==0?TEXT("通用"):FFloorHeroes::Name(K-1),At-P(0,Hot?3:0),
             Active?24:21,Active?B.Gold:Hot?B.Paper:B.Mist,130,.5f,Hot?.85f:0.f);
+        if(F.Chapters.Unseen.ContainsByPredicate([K](int32 Id){return FFloorDie::OwnerOf(Id)==K-1;}))
+            B.Bar(At+P(62,-18),9,9,B.Gold,4.5f);
     }
 
     // Keep the material visible against the real table. Only shade the text.
     B.Mark(I::Halo,{250,382},877,C(.001f,.004f,.007f,.79f));
     if(Group>0) B.FloatingLabel(FFloorHeroes::Name(Group-1),{242,263},19,B.Mist);
     const bool Known=F.Known(Die.Kind);
+    if(Known && F.Chapters.Unseen.Contains(Die.Kind)) B.Bar({242,292},11,11,B.Gold,5.5f);
     if(Known) B.DieName(Die.Name(),FFloorDie::TierOf(Die.Kind),{242,328},37,452);
     else{
         // Not in play yet. The silhouette stays, the rest has to be earned.
-        static const TCHAR* const Ordinal[]={TEXT("一"),TEXT("二"),TEXT("三")};
         B.Mark(I::Halo,{-229,390},560,C(.001f,.002f,.004f,.97f));
         B.Mark(I::Halo,{-229,390},430,C(.001f,.002f,.004f,.97f));
         B.Ring({-229,372},21,1.f,B.Mist,6);
         B.Bar({-229,404},62,46,B.Mist,7);
         B.Bar({-229,404},8,18,C(.004f,.010f,.012f),4);
         B.FloatingLabel(TEXT("尚未解锁"),{242,328},37,B.Mist,452);
-        B.FloatingLabel(FString::Printf(TEXT("%s通关第%s层后加入骰池"),Group?FFloorHeroes::Name(Group-1):TEXT("任一角色"),
-            Ordinal[FMath::Clamp(FFloorDie::StageOf(Die.Kind)-1,0,2)]),{242,406},23,B.Paper,452);
+        B.FloatingLabel(Story::Condition(FFloorDie::ChapterOf(Die.Kind)),{242,406},23,B.Paper,452);
     }
     if(Known) for(int32 Face=0;Face<6;++Face)
         B.Face(Die.Faces[Face]-'0',{242+(Face-2.5)*51.,406},42,B.Paper);
     if(Known) B.Description(Die.Info(),{242,494},23,B.Paper,471);
+    if(const int32 Id=FFloorDie::ChapterOf(Die.Kind);Id && (F.Chapters.Shown&FChapters::Bit(Id))){
+        const bool Hot=Hit({242,568},180,40,A::ReplayWorld,Id);
+        static constexpr Story::FLine Again={TEXT("重看这段剧情"),TEXT("Watch its story")};
+        B.FloatingLabel(Story::Say(Again),{242,568},19,Hot?B.Gold:B.Mist,220);
+    }
     if(S.bTurning || (B.Local(G.Pointer)-P(-229,390)).SizeSquared()<175.*175.)
         B.FloatingMark(I::Rotate,{-229,581},25,B.Paper);
 
@@ -137,6 +144,7 @@ void AAfterHoursHUD::DrawAtlas(AAfterHoursMode& G)
         const bool Current=Index==S.Cursor;
         const FFloorDie Small(S.KindAt(Index));
         const P Under(X,733.-S.Focus[Cell]*6.);
+        if(F.Chapters.Unseen.Contains(Small.Kind)) B.Bar({X+38,Under.Y-116},9,9,B.Gold,4.5f);
         if(F.Known(Small.Kind)) B.DieName(Small.Name(),FFloorDie::TierOf(Small.Kind),Under,16,105,Current || Hot?1.f:.74f);
         else{
             B.Mark(I::Halo,{X,653},118,C(.001f,.002f,.004f,.95f));

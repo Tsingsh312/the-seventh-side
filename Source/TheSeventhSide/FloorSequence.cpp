@@ -351,6 +351,7 @@ void FFloorPlay::ApplyStrike()
     const FIntPoint Answer=Foe();
     Taken=Route.EnemyHP?FMath::Max(0,Answer.X-Result.Block):0;
     HpLoss=FMath::Min(Taken,Route.HP);
+    bHurt=HpLoss>0;
     Route.HP-=HpLoss;
     Lost+=HpLoss;
     Strike.HpLoss=HpLoss;

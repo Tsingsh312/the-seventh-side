@@ -1,4 +1,5 @@
 #include "AfterHoursMode.h"
+#include "StoryTales.h"
 #include "CombatPaint.h"
 #include "Misc/App.h"
 
@@ -77,6 +78,15 @@ void AAfterHoursHUD::DrawRoomMap(AAfterHoursMode& G)
             return;
         }
         case Room::Boss: Mark=Icon::Skull; break;
+        case Room::Tale:{
+            const float U=Size/24.f;
+            B.Box(At+P(0,3*U),17*U,16*U,Color);
+            B.Box(At-P(3*U,8*U),11*U,6*U,Color);
+            B.Line(At+P(3*U,-11*U),At+P(8*U,-6*U),Color,1.5f*U);
+            B.Box(At+P(0,1*U),11*U,1.5f*U,Ink);
+            B.Box(At+P(-2*U,5*U),7*U,1.5f*U,Ink);
+            return;
+        }
         case Room::Unknown: B.Label(TEXT("?"),At,Size,Color);return;
         default: Mark=Icon::Check;break;
         }
@@ -173,10 +183,10 @@ void AAfterHoursHUD::DrawRoomMap(AAfterHoursMode& G)
         }
         Dot(At,Size+3,Ink);
         Dot(At,Size,Key>=0 || Here || Done || Boss?Hue:Dim?Ash:Fog);
-        const bool Solid=Here && Type!=Room::Cache && Type!=Room::Recycle;
+        const bool Solid=Here && Type!=Room::Cache && Type!=Room::Recycle && Type!=Room::Tale;
         if(!Solid) Dot(At,Size-(Boss || Key>=0?5:3),Dim?Dark:Ink);
         Stamp(Type,At,Scale*(Boss?44:Grow*(Key>=0?33:Here?30:24)),Solid?Ink:Key>=0?Tone(Type):Hue);
-        if(Done && !Here && (Type<=Room::Recycle || Type==Room::Cache || Type==Room::Shop)){
+        if(Done && !Here && (Type<=Room::Recycle || Type==Room::Cache || Type==Room::Shop || Type==Room::Tale)){
             const P Badge=At+P(-13,14)*(Scale*Grow);
             Dot(Badge,18*Scale,Brass);
             B.Mark(Icon::Check,Badge,14*Scale,Ink);
@@ -189,6 +199,14 @@ void AAfterHoursHUD::DrawRoomMap(AAfterHoursMode& G)
         const P ReturnAt(-86.,110);
         const bool Hot=Button(ReturnAt,216,46,Action::Choose,R.FindOption(FFloorRoute::EAction::Back));
         B.FloatingLabel(TEXT("返回当前节点"),ReturnAt,21,Hot?B.Paper:B.Gold,216);
+    }else if(R.Note.StartsWith(TEXT("残页入档  "))){
+        // The receipt names the page in the chosen language; the numbers sit below.
+        FString Head,Delta;
+        if(!R.Note.Split(TEXT("    "),&Head,&Delta)) Head=R.Note;
+        for(int32 Id=0;Id<TaleCount;++Id)
+            if(Head==FString(TEXT("残页入档  "))+Tale(Id).Title.Zh){Head=FString(TEXT("残页入档  "))+Story::Say(Tale(Id).Title);break;}
+        B.FloatingLabel(Head,{-86.,105},21,B.Paper,540);
+        B.FloatingLabel(Delta,{-86.,137},18,B.Mist,540);
     }else if(!R.Note.IsEmpty()) B.FloatingLabel(R.Note,{-86.,110},20,B.Mist,260);
 
     B.FloatingMark(Icon::Heart,{W-430,110},25,B.Red);

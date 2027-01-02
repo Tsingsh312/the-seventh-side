@@ -20,8 +20,11 @@ namespace DiceTable
         static bool Active(int32 Kind);
         static int32 OwnerOf(int32 Kind);
         static int32 TierOf(int32 Kind);
-        // Zero is in play from the start, 1..3 once that layer has been cleared.
-        static int32 StageOf(int32 Kind);
+        // The story chapter that brings this die, 0 for one open from the start.
+        static int32 ChapterOf(int32 Kind);
+        // The old layered pool, kept for runs and saves begun under it: zero
+        // from the start, 1..3 once that layer had been cleared.
+        static int32 LayerOf(int32 Kind);
         FFloorDie(int32 InKind=0);
         int32 Kind;
         FString Faces;
@@ -61,6 +64,7 @@ namespace DiceTable
         // player's sums already. LawMask names the dice it touched.
         int32 Threat=0, Ward=0, Dock=0, Shed=0, LawMask=0;
         bool bLaw=false;
+        bool bAnswered=false; // The hand met the rule's own answer.
         int64 Rank(int32 EnemyHP,int32 Shield,int32 Incoming) const;
     };
 

@@ -20,6 +20,7 @@ namespace Gauge
     }
     void Flush(UCanvas* Canvas,TArray<FCanvasUVTri>&& List)
     {
+        for(auto& T:List){T.V0_Color.A*=HudOpacity; T.V1_Color.A*=HudOpacity; T.V2_Color.A*=HudOpacity;}
         FCanvasTriangleItem Item(V::ZeroVector,V::ZeroVector,V::ZeroVector,GWhiteTexture);
         Item.TriangleList=MoveTemp(List);
         Item.BlendMode=SE_BLEND_Translucent;

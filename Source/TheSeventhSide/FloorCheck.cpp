@@ -23,6 +23,18 @@ void AAfterHoursMode::FloorCheck(APlayerController* PC,float Dt)
         FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(TEXT("Floor")+Name+TEXT(".png")),true,false);
         PhaseAt=Time+.16;
     };
+    if(bFloorCheck && FParse::Param(FCommandLine::Get(),TEXT("TaleCheck"))){
+        TaleCheck(PC);
+        return;
+    }
+    if(bFloorCheck && FParse::Param(FCommandLine::Get(),TEXT("BoonCheck"))){
+        BoonCheck(PC);
+        return;
+    }
+    if(bFloorCheck && bTalkCheck){
+        TalkCheck(PC);
+        return;
+    }
     if(FParse::Param(FCommandLine::Get(),TEXT("SaveCheck")) && RunSaveCheck()) return;
     if(Time>1500){Fail(TEXT("timeout"));return;}
     // Check the previous tick's rendered selection, including rack swaps,
@@ -121,6 +133,14 @@ void AAfterHoursMode::FloorCheck(APlayerController* PC,float Dt)
             Fail(TEXT("character entry"));return;
         }
         TestPhase=0;
+        return;
+    }
+    if(R.ReadingTale()){
+        const int32 Pick=R.TaleOption();
+        if(Pick<0){Fail(TEXT("no legal tale choice"));return;}
+        FloorAction(A::Choose,Pick);
+        TestPhase=0;
+        PhaseAt=Time+.09;
         return;
     }
     if(R.PendingGear>=0){
@@ -303,7 +323,7 @@ void AAfterHoursMode::FloorCheck(APlayerController* PC,float Dt)
                 if(Score[R.Destinations[J]]>Score[R.Destinations[I]]) I=J;
             if(R.Nodes==1 && FParse::Param(FCommandLine::Get(),TEXT("LowerEntrance"))) I=R.Destinations.Num()-1;
         }
-        const bool SignatureReward=R.FindOption(Choice::Take)==0 &&
+        const bool SignatureReward=R.Tale<0 && R.OfferCount()>=3 && R.FindOption(Choice::Take)==0 &&
             FFloorDie::OwnerOf(R.OfferedKind(2))==Floor.Hero;
         const bool Build=R.Wins==2 && SignatureReward;
         if(SignatureReward){
@@ -312,7 +332,7 @@ void AAfterHoursMode::FloorCheck(APlayerController* PC,float Dt)
         }
         if(!R.Options.IsValidIndex(I)){Fail(TEXT("dead room"));return;}
         if(R.IsMap()){
-            if(!R.Wins || (R.Nodes==1 && (R.Current!=R.Entrance || R.Destinations.Num()<2))){
+            if(!R.Wins || (R.Nodes==1 && R.Layer==1 && (R.Current!=R.Entrance || R.Destinations.Num()<2))){
                 Fail(TEXT("map before opening win or missing first fork"));return;
             }
             if(TestPhase!=7 && TestPhase!=35){

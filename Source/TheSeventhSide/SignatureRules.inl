@@ -37,7 +37,7 @@ namespace SignatureRules
         for(int32 Id=0;Id<Bag.Num();++Id){
             if(Bag[Id].Kind!=Kind || Bag[Id].bCursedLocked || Slots.Contains(Id)!=(Kind!=StarMap)) continue;
             if(Kind==OnWatch) Out.Attack=4;
-            if(Kind==FishHook) Out.Attack=2;
+            if(Kind==FishHook) Out.Attack=10;
             if(Kind==Film) Out.Block=16;
             if(Kind==StarMap) Out.Block=5;
             Note(Kind);
@@ -251,7 +251,9 @@ void FFloorHand::SignatureScore(const TArray<FFloorDie>& Bag,int32 Hero,
         case TwinSuns: A=(Counts[1]/2)*6; B=(Counts[1]/2)*3; break;
         case SeaSpray: if((Thrown&(1<<I)) && Current[I]>=5) A=14; break;
         case Reef: if(Seven) B=12; break;
-        case Tidemark: if(!Out.DisabledMask && (Sum==14 || Sum==21)) B=4; break;
+        case Rudder: if(Thrown&(1<<I)) A=6; break;
+        case StormEye: if(Thrown==(1<<I)) A=10; break;
+        case Tidemark: if(!Out.DisabledMask && Sum>0 && Sum%7==0) B=12; break;
         case DropAnchor:
             if(Thrown) for(int32 J=0;J<Slots.Num();++J) if(!(Rerolled&(1<<J)) && V[J]==6 && First[J]==6) A+=9;
             break;

@@ -28,6 +28,8 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
     const C Faint=Mist.CopyWithNewOpacity(.42f);
     const auto& Act=F.Act;
     const auto& Room=G.RoomView;
+    // The goods point of the fourth stand sits on the far rim of its tray.
+    const P OnFelt(0,54);
     using Kind=FFloorPlay::FRoomAct::EKind;
     auto Anchor=[&](int32 J){return B.Local(P(Project(Room.Goods[J])));};
     if(Act.On()){
@@ -44,7 +46,7 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
             }
         }else if(Act.Kind==Kind::Veil && Room.Goods.IsValidIndex(3) && G.StockOption(3)>=0){
             const float Uncovered=1.f-FMath::SmoothStep(.40f,.56f,Act.Age)+FMath::SmoothStep(1.16f,1.34f,Act.Age);
-            if(Uncovered>.01f) GearArt::DrawItem(B,Anchor(3),92*Uncovered,R.ShopGear);
+            if(Uncovered>.01f) GearArt::DrawItem(B,Anchor(3)+OnFelt,120*Uncovered,R.ShopGear);
         }else if(Act.Kind==Kind::Cut){
             for(int32 J=0;J<Act.Count;++J){
                 const float T=(Act.Age-J*Act.CutSpan-1.23f)/.29f;
@@ -80,6 +82,10 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
     auto Named=[&](const FFloorDie& Die,P At,float Size,float Max,float Opacity=1.f,float Glow=0.f){
         if(Die.bCursedLocked) B.FloatingLabel(Die.Name(),At,Size,B.Red.CopyWithNewOpacity(Opacity),Max,.5f,Glow);
         else B.DieName(Die.Name(),FFloorDie::TierOf(Die.Kind),At,Size,Max,Opacity);
+        if(F.Chapters.Unseen.Contains(Die.Kind)){
+            B.Bar(At-P(0,Size*1.05f),9,9,Gold.CopyWithNewOpacity(Opacity),4.5f);
+            F.Glimpsed.AddUnique(Die.Kind);
+        }
     };
     auto Hit=[&](P At,float W,float H,A Command,int32 Arg=0){
         const FFloorHit Item{B.Pt(At),P(W,H)*(.5*B.L.S),Command,Arg};
@@ -118,8 +124,10 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
     const FString Title=Bag?FString::Printf(TEXT("骰袋    %d 颗"),R.Bag.Num()):Carve?FString(TEXT("重刻")):R.Title;
     const FString Note=Bag || Lounge?FString():F.Trophy()?FString(TEXT("纪念骰 · 下局第二战可选")):
         Screen==EDesk::Trial?(G.TrialThrow.Mask?FString(TEXT("满 30 分过关")):FString()):R.Note;
-    B.FloatingLabel(Title,{0,Note.IsEmpty() && Screen!=EDesk::Trial?50.:38.},33,Paper.CopyWithNewOpacity(Fade),476);
-    if(!Note.IsEmpty()) B.FloatingLabel(Note,{0,77},18,Gold.CopyWithNewOpacity(Fade),560);
+    // A page's dice offer keeps what the choice did in R.Note for the receipt.
+    const FString ShownNote=!Bag && R.Tale>=0 && Screen==EDesk::Offer?FString::Printf(TEXT("%d 选 1，可跳过"),R.OfferCount()):Note;
+    B.FloatingLabel(Title,{0,ShownNote.IsEmpty() && Screen!=EDesk::Trial?50.:38.},33,Paper.CopyWithNewOpacity(Fade),476);
+    if(!ShownNote.IsEmpty()) B.FloatingLabel(ShownNote,{0,77},18,Gold.CopyWithNewOpacity(Fade),560);
     B.FloatingMark(I::Heart,{-490,45},24,B.Red);
     B.FloatingLabel(FString::Printf(TEXT("%d / 90"),R.HP),{-468,45},19,Paper,96,0);
     B.Coins({432,45},22,Gold);
@@ -134,10 +142,14 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
             for(int32 J=0;J<4;++J){
                 if(R.ShopSold&(1<<J)) continue;
                 const P At=Anchor(J);
-                if(J==3 && R.ShopGear>=0) GearArt::DrawItem(B,At,92*Fade,R.ShopGear);
+                if(J==3 && R.ShopGear>=0) GearArt::DrawItem(B,At+OnFelt,120*Fade,R.ShopGear);
                 if(J<3 && R.ShopDice.IsValidIndex(J)){
                     const FFloorDie Die(R.ShopDice[J]);
                     B.DieName(Die.Name(),FFloorDie::TierOf(Die.Kind),At+P(0,110),24,222,Fade);
+                    if(F.Chapters.Unseen.Contains(Die.Kind)){
+                        B.Bar(At+P(0,84),9,9,Gold.CopyWithNewOpacity(Fade),4.5f);
+                        F.Glimpsed.AddUnique(Die.Kind);
+                    }
                 }
             }
         }
@@ -169,8 +181,8 @@ void AAfterHoursHUD::DrawDesk(AAfterHoursMode& G)
             B.Mark(I::Halo,At+P(0,168),402,Shadow.CopyWithNewOpacity(.74f*Fade));
             const int32 Price=R.OptionPrice(Option);
             if(J==3){
-                if(Fade>.01f) GearArt::DrawItem(B,At-P(0,28*Room.GearLift),(92+14*Room.GearLift)*Fade,R.OptionGear(Option));
-                B.FloatingLabel(FFloorGear::Name(R.ShopGear),At+P(0,110),25,Paper.CopyWithNewOpacity(Alpha),Width);
+                if(Fade>.01f) GearArt::DrawItem(B,At+OnFelt-P(0,28*Room.GearLift),(120+14*Room.GearLift)*Fade,R.OptionGear(Option));
+                B.FloatingLabel(FFloorGear::Name(R.ShopGear),At+P(0,130),25,Paper.CopyWithNewOpacity(Alpha),Width);
             }else{
                 const FFloorDie Die=R.ShownDie(Option);
                 Origin(Die,At+P(0,72));

@@ -1,4 +1,5 @@
 #include "AfterHoursMode.h"
+#include "StoryTales.h"
 #include "TableSound.h"
 #include "Camera/CameraActor.h"
 #include "Engine/World.h"
@@ -49,6 +50,8 @@ bool AAfterHoursMode::RunMenuAction(DiceTable::EFloorAction Action,int32 Arg)
         if(!LoadRun()){
             Notice(TEXT("Load failed"),false);return true;
         }
+        StopMusicBeat();
+        Chair=DiceTable::FSeat(); // Loaded mid-fight: the rival is already at the table.
         F.bPaused=F.bSelecting=false;
         F.bHasSave=true;
         F.Menu=Menu::Home;
@@ -57,7 +60,35 @@ bool AAfterHoursMode::RunMenuAction(DiceTable::EFloorAction Action,int32 Arg)
         return true;
     }
     if(!F.bSelecting && !F.bPaused) return false;
-    if(F.bSelecting && Action==A::Archives){Page(Menu::Archives);return true;}
+    // Back steps out of an open page before it leaves the archive.
+    if(F.bSelecting && F.Menu==Menu::Archives && Action==A::Home && F.ArchiveId>=0){
+        F.ArchiveId=INDEX_NONE;
+        F.MenuIndex=F.ArchiveSide+1;
+        F.Hits.Reset();
+        return true;
+    }
+    // The first TaleGroups pick a tab, the rest open a page.
+    if(F.bSelecting && Action==A::Archives){
+        if(F.Menu!=Menu::Archives){
+            F.ArchiveSide=0;
+            F.ArchiveId=INDEX_NONE;
+            Page(Menu::Archives);
+        }else if(Arg>=0 && Arg<DiceTable::TaleGroups){
+            F.ArchiveSide=Arg;
+            F.ArchiveId=INDEX_NONE;
+            F.MenuIndex=Arg+1;
+        }else if(Arg>=DiceTable::TaleGroups && Arg<DiceTable::TaleGroups+DiceTable::TaleCount){
+            const int32 Id=Arg-DiceTable::TaleGroups;
+            if((F.Pages&(1<<Id)) && DiceTable::TaleGroup(Id)==F.ArchiveSide){
+                F.ArchiveId=Id;
+                F.MenuIndex=0;
+            }
+        }
+        F.Hits.Reset();
+        return true;
+    }
+    if(F.Menu==Menu::Archives && Action==A::ReplayWorld){ReplayWorld();return true;}
+    if(F.Menu==Menu::Atlas && Action==A::ReplayWorld){ReplayChapter(Arg);return true;}
     if(F.bSelecting && Action==A::Atlas){
         Page(Menu::Atlas);
         F.Atlas=DiceTable::FDiceAtlas{};
@@ -65,6 +96,11 @@ bool AAfterHoursMode::RunMenuAction(DiceTable::EFloorAction Action,int32 Arg)
         F.Atlas.Pose=Cam->GetActorQuat()*FQuat(FVector::RightVector,-.57)*FQuat(FVector::UpVector,-.72);
         return true;
     }
+    // A new die loses its dot once the atlas has moved on from it.
+    auto Looked=[&](int32 Index){
+        if(F.Chapters.Unseen.Remove(F.Atlas.KindAt(Index))) SaveChapters();
+    };
+    if(F.Menu==Menu::Atlas && Action==A::Home) Looked(F.Atlas.Cursor);
     if(F.Menu==Menu::Atlas && Action!=A::Home){
         auto& Atlas=F.Atlas;
         const int32 Before=Atlas.Cursor;
@@ -72,6 +108,7 @@ bool AAfterHoursMode::RunMenuAction(DiceTable::EFloorAction Action,int32 Arg)
         if(Action==A::AtlasPage) Atlas.Cursor=(Atlas.Page()+Atlas.Pages+Arg)%Atlas.Pages*Atlas.PerPage;
         if(Action==A::AtlasPick && Atlas.KindAt(Arg)>=0) Atlas.Cursor=Arg;
         if(Atlas.Cursor!=Before){
+            Looked(Before);
             Atlas.bTurning=false;
             Atlas.Hover=INDEX_NONE;
             Chime(440.f,.03f);
@@ -106,6 +143,8 @@ bool AAfterHoursMode::RunMenuAction(DiceTable::EFloorAction Action,int32 Arg)
         if(Arg==2) bExamples=!bExamples;
         if(Arg==3) Ambience=Ambience?Ambience-1:DiceTable::Sound::FPreferences::Full;
         if(Arg==4) bShake=!bShake;
+        if(Arg==5) Music=Music?Music-1:DiceTable::Sound::FPreferences::Full;
+        if(Arg==6){bEnglish=!bEnglish;DiceTable::Story::SetEnglish(bEnglish);}
         SavePreferences();
         UE_LOG(LogTemp,Display,TEXT("LOBBY: preferences %d%d%d"),int(!bQuiet),int(bTrails),int(bExamples));
         Chime(523.f,.065f);

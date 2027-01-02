@@ -26,6 +26,10 @@ namespace DiceTable::Sound
     };
 
     TArray<int16> Render(int32 Clip);
+    // Playback gains the level tests share with the table.
+    constexpr float BedMix=.12f;
+    // Three dB over the first cut, so a chain stays above the music.
+    constexpr float ClimbGain(int32 Step) {return (.075f+.006f*Step)*1.4125375f;}
     // Two channels, interleaved. The end runs into the start without a seam.
     TArray<int16> RenderBed(int32 Layer);
 
@@ -46,7 +50,9 @@ namespace DiceTable::Sound
     {
         static constexpr int32 Full=4;
         bool bSound=true, bTrails=true, bExamples=true, bShake=true;
-        int32 Volume=Full, Ambience=Full;
+        int32 Volume=Full, Ambience=Full, Music=Full;
+        // Story text language. An eighth digit, written only when it is English.
+        bool bEnglish=false;
         bool Read(const FString& Line);
         FString Print() const;
         static float Gain(int32 Level);

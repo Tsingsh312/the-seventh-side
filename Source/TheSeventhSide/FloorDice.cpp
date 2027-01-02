@@ -34,7 +34,7 @@ namespace FloorDice
         {TEXT("潜水"), TEXT("112356"), TEXT("作为防御骰时，格挡等于 7 减去它的点数。")},
         {TEXT("浮标"), TEXT("123345"), TEXT("凑成顺子时，若最高或最低点在防御骰上，格挡 +2。")},
         {TEXT("合流"), TEXT("123456"), TEXT("与另一颗相差 2 点时，两颗都变成中间的点数。")},
-        {TEXT("憋气"), TEXT("111225"), TEXT("这颗攻击骰掷出 1 或 2，且至少有三颗同点时，它的攻击按 6 算。")},
+        {TEXT("憋气"), TEXT("111225"), TEXT("这颗攻击骰掷出 1 或 2，且凑成三条时，它的攻击按 6 算。")},
         {TEXT("水下相机"), TEXT("122334"), TEXT("不重掷且点数平均不超过 2.5 时，再得一次组合奖励，最多 12 点。")},
         {TEXT("号码"), TEXT("223455"), TEXT("连续上场且这颗骰子没重掷时，沿用它上轮的点数。")},
         {TEXT("接力棒"), TEXT("123456"), TEXT("这颗骰子用于防御时，下轮一颗新上场的骰子沿用它的点数。")},
@@ -285,9 +285,23 @@ int32 FFloorDie::TierOf(int32 Kind)
     return Kind<=2 || Kind==10 ? 0 : 1;
 }
 
-// Which layer has to be cleared before a die joins the pool. Every step brings
-// each hero one whole build and the shared dice that go with it.
-int32 FFloorDie::StageOf(int32 Kind)
+// A chapter brings at most three dice. Everything not listed is there from the
+// first run. Heroes' chapters are 1..9, bosses' 10..18.
+int32 FFloorDie::ChapterOf(int32 Kind)
+{
+    static constexpr int32 Table[18][3]={
+        {54,58,102},{50,103,105},{56,104,124},
+        {73,106,107},{76,79,108},{77,109,125},
+        {87,110,111},{93,97,113},{95,112,126},
+        {120,121,128},{11,29,45},{12,35,0},{122,123,127},{36,100,129},{20,42,101},
+        {9,0,0},{44,0,0},{15,16,0}};
+    if(Kind>0) for(int32 Chapter=0;Chapter<18;++Chapter)
+        for(int32 K:Table[Chapter]) if(K==Kind) return Chapter+1;
+    return 0;
+}
+
+// Which layer had to be cleared before a die joined the layered pool.
+int32 FFloorDie::LayerOf(int32 Kind)
 {
     switch(Kind){
     // 摸空骰袋, and one of: 换岗轮转 / 凑七锚定 / 重投微调
@@ -893,7 +907,16 @@ FFloorResult FFloorHand::Score(const TArray<FFloorDie>& Bag,int32 Hero,TConstArr
     if(!Gear.IsEmpty()) {
         int32 Newcomers=0;
         for(int32 I=0;I<Total;++I) Newcomers+=Fresh(I);
-        FFloorGear::Apply(Gear,Out,Bag.Num(),Rerolled,Newcomers,Kept);
+        FFloorGear::FRound Round;
+        Round.Drawn=Drawn;
+        Round.bAllOut=Slots.Num()==Bag.Num();
+        for(int32 I=0;I<Total;++I) Round.Edited+=Out.Values[I]!=Current[I];
+        if(Rerolled && PriorRoll.Num()==Total){
+            int32 Before=0, After=0;
+            for(int32 I=0;I<Total;++I){Before+=PriorRoll[I]; After+=Current[I];}
+            Round.bRaised=After>Before;
+        }
+        FFloorGear::Apply(Gear,Out,Bag.Num(),Rerolled,Newcomers,Kept,Round);
     }
     ScoreRelics(Bag,Hero,Steps,Out,Note);
     // The higher defensive baton wins, then a solo reroll, then a passive pass.

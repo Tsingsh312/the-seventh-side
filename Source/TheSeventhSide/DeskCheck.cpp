@@ -521,12 +521,12 @@ void AAfterHoursMode::DeskCheck(APlayerController* PC)
         R.Gear.Reset();
         for(int32 Id=0;Id<FFloorGear::Count;++Id) R.Gear.Add(Id);
         FloorAction(A::Gear);
-        if(!Floor.bGear || Floor.GearPages()!=5){Fail(TEXT("gear pages"));return;}
+        if(!Floor.bGear || Floor.GearPages()!=(FFloorGear::Count+5)/6){Fail(TEXT("gear pages"));return;}
         Next(.4f); break;
-    case 38: case 40: case 42: case 44: case 46:
-        Shot(*FString::Printf(TEXT("Gear%d"),Floor.GearPage)); Next(.3f); break;
-    case 39: case 41: case 43: case 45:
-        FloorAction(A::GearPage,1); Next(.3f); break;
+    case 38:
+        Shot(*FString::Printf(TEXT("Gear%d"),Floor.GearPage)); Jump(Floor.GearPage+1<Floor.GearPages()?39:47,.3f); break;
+    case 39:
+        FloorAction(A::GearPage,1); Jump(38,.3f); break;
     case 47:
         UE_LOG(LogTemp,Display,TEXT("DESK: max step %.3f cm %.3f deg; commits=%d"),D.Move,D.Degrees,D.Commits);
         if((D.Part!=2 && (!D.bTurn || !D.bVeil)) || !D.bCut || (D.Part!=1 && (!D.bMirror || !D.bTwin)) || D.Commits!=(D.Part==1?7:D.Part==2?3:10)){Fail(TEXT("incomplete room coverage"));return;}

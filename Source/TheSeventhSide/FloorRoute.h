@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FloorDice.h"
+#include "Chapters.h"
 
 namespace DiceTable
 {
@@ -22,9 +23,27 @@ namespace DiceTable
         bool bOldCast=false;
         // Same for one older than the random roads.
         bool bOldRoads=false;
+        // Same for one older than the pages.
+        bool bOldTales=false;
+        // The page being read, -1 for none. Step 0 is the body, 1 what followed.
+        int32 Tale=INDEX_NONE, TaleStep=0, TalePick=INDEX_NONE;
+        // Pages read in this run, and everything known when it began plus those.
+        int32 Heard=0, Shelf=0;
+        bool ReadingTale() const;
+        bool CanTurn(int32 Pick) const;
+        int32 TaleOption() const;
+        // The choice as it will settle here: an empty pool is swapped at the door.
+        struct FSettled {int32 HP, Gold; uint8 Gain; int32 Piece=-1;};
+        FSettled SettledChoice(int32 Pick) const;
         // Layers cleared so far, now or in earlier runs: by this hero for the
         // hero's own dice, by anyone for the shared ones. Three opens them all.
         int32 Opened=3, Shared=3;
+        // Chapters shown when this run began, and the dice an older save keeps.
+        // -1 is a run begun under the layered pool above, which it keeps.
+        int32 Chapters=-1;
+        TArray<int32> Kept;
+        // Whether a die is in this run's pool.
+        bool Unlocked(int32 Kind) const;
         // Dice that would join if this layer were cleared for the first time.
         int32 Awaiting() const;
         // Round of the current fight, one-based. Zero before the first deal.
@@ -36,7 +55,30 @@ namespace DiceTable
         FString Title, Note;
         TArray<FString> Options;
 
-        void Start(int32 Seed,int32 ChosenHero=0,int32 Level=0,int32 StartLayer=1,bool Legacy=false,bool FewShops=false,bool OldCast=false,bool OldRoads=false);
+        // The boon picked before the first fight, -1 for none. BoonLeft counts
+        // the fights the old armor still covers, or the wins until the boon's
+        // blank die is gone.
+        static constexpr int32 Boons=9;
+        static constexpr int32 BoonCoins=0, BoonLuggage=1, BoonExtra=2, BoonKnife=3, BoonArmor=4,
+            BoonYears=5, BoonWager=6, BoonBlank=7, BoonTrade=8;
+        static constexpr int32 BoonCoinsGold=40, BoonArmorBlock=8, BoonArmorFights=3,
+            BoonYearsCost=20, BoonWagerCost=15, BoonBlankGold=60, BoonBlankFights=2, BoonTradeCost=10;
+        int32 Boon=INDEX_NONE, BoonLeft=0;
+        bool bBoonOpen=false;
+        // Two small gifts and one wager, fixed by the run seed.
+        TArray<int32> BoonOffer() const;
+        bool BoonReady(int32 Id) const;
+        // The three dice to pick from, or the one a trade gives.
+        TArray<int32> BoonDice(int32 Id) const;
+        bool BoonCarvable(int32 BagIndex) const;
+        bool BoonTradeable(int32 BagIndex) const;
+        // Dice that stay. The boon's blank leaves by itself, so removal may not
+        // count on it to keep the bag at its smallest.
+        int32 Keepable() const {return Bag.Num()-int32(Boon==BoonBlank && BoonLeft>0);}
+        // A is the offered die or the bag die, Side and Pip are for the knife.
+        bool TakeBoon(int32 Id,int32 A=INDEX_NONE,int32 Side=INDEX_NONE,int32 Pip=0);
+
+        void Start(int32 Seed,int32 ChosenHero=0,int32 Level=0,int32 StartLayer=1,bool Legacy=false,bool FewShops=false,bool OldCast=false,bool OldRoads=false,bool OldTales=false);
         void Choose(int32 Index);
         void FinishCombat();
         static const TCHAR* AreaName(int32 Area);
@@ -70,7 +112,7 @@ namespace DiceTable
             Next, Take, Skip, Rest, Bandage, UseBandage,
             Remove, ConfirmRemove, Draw, Upgrade, PickDie, Tune, Trade, TradeWith, Exchange,
             Back, Copy, Discover, Open, Dive, Trial, Keep, Retry, FinishTrial,
-            Advance, BuyDie, BuyGear, RerollShop, PayRemove
+            Advance, BuyDie, BuyGear, RerollShop, PayRemove, Turn, Close
         };
         // How far along the run is, counted in map zones from zero to eight.
         int32 Depth() const {return FMath::Clamp(3*(Layer-1)+Stage,0,8);}
@@ -117,8 +159,15 @@ namespace DiceTable
         enum class ERoom : uint8
         {
             Fight, Elite, Rest, Recycle, Aid, Locker, Lost, Workshop, Copier, Diving, Lane, Clock,
-            Cache, Boss, Unknown, Shop, Artisan
+            Cache, Boss, Unknown, Shop, Artisan, Tale
         };
+        // Talk on the way into a room. Only shown, never read by the rules:
+        // no draw, no option and no number depends on it.
+        int32 Talked=0;   // one bit per room kind heard this run
+        int32 Talking=0;  // 1 the first meeting is open, 2 the short one
+        ERoom TalkRoom() const;
+        // What is said now; a sentence about an option that is not there is left out.
+        TArray<const TCHAR*> TalkLines() const;
         // IDs are assigned in topological order at run creation. Only the trail
         // and the available buttons change when a room is entered.
         struct FMapNode
@@ -141,7 +190,7 @@ namespace DiceTable
         FString RoomLabel(int32 Id) const;
         static const TCHAR* RoomName(ERoom Room);
         // Automated table checks open a given room at the current stop.
-        void Rehearse(ERoom Room);
+        void Rehearse(ERoom Room,int32 PageId=INDEX_NONE);
 
     private:
         friend struct FRunSnapshot;
@@ -160,6 +209,7 @@ namespace DiceTable
         int32 TrialKind=0, HoldMask=0;
 
         void Menu(const FString& Heading, const FString& Message);
+        void OpenTalk(ERoom Room);
         void BeginLayer(bool Preview=false);
         bool bRoomPaid=false;
         FString RoomTitle,RoomNote;
@@ -178,7 +228,16 @@ namespace DiceTable
         void Offer(int32 Kind);
         void OfferRandom(bool bNewOnly, int32 Exclude=0);
         void MakeMap(int32 Seed);
-        void LayRoads(FRandomStream& Layout);
+        void LayRoads(FRandomStream& Layout,TArray<int32>& Unseen);
+        void PlaceTales(const TArray<int32>& Unseen);
+        int32 PickTale(bool Road=true) const;
+        void OpenTale(int32 PageId=INDEX_NONE);
+        void TurnTale(int32 Pick);
+        void CloseTale();
+        bool TalePool(bool Own,bool Draw);
+        bool TaleEligible(int32 Kind,bool Own) const;
+        FString TaleReceipt(const FString& Result) const;
+        bool ValidTaleState(bool Arrival,bool Revisit) const;
         void OldRoads(FRandomStream& Layout);
         void CastRooms(FRandomStream& Layout);
         void Enter(int32 Id);

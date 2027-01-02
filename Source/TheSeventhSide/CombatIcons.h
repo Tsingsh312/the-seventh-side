@@ -6,6 +6,8 @@ class UTexture2D;
 
 namespace DiceTable
 {
+    // Fades the whole fight HUD in together. One outside DrawHUD.
+    inline float HudOpacity=1.f;
     enum class ECombatIcon : uint8 {
         Shield, Sword, Heart, Hold, Release, Back, Rotate, Die, Reroll, Bag, Close,
         Check, MouseLeft, MouseRight, Spark, Skull, Lens, Flame, Halo, Plate, Beacon, Wave, Count

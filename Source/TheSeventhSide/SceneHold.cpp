@@ -80,6 +80,7 @@ void BuildBell(FSet& S,int32)
         S.Box(P(205,Y*92,134),P(14,72,12),FRotator(0,0,Y*42));
     }
     S.Swing(P(205,0,152),P(0,1,0),3.2f,6.4f);
+    S.Parts.Last().Name=TEXT("Bell");
     S.On(TEXT("SetBronze"));
     const P2 Bell[]={{0,152},{17,151},{20,146},{27,142},{36,134},{41,118},{44,96},{48,76},{56,58},{66,46},{68,42},{65,40},{58,43},{52,50},{44,74},{38,110},{0,132}};
     TArray<P2> Up;
@@ -93,8 +94,12 @@ void BuildBell(FSet& S,int32)
     }
     S.On(TEXT("SetLinen"));
     Bandage(S,P(205,0,36),13,33,8,FRotator::ZeroRotator);
+    S.Swing(P(205,0,152),P(0,1,0),3.2f,6.4f);
+    S.Parts.Last().Name=TEXT("Linen");
     for(int32 K=0;K<3;++K) S.Sheet(P(195+4*K,-7+6.5*K,8-5*K),30+9*K,4.6,
         [K](double U,double V){return 2.2*FMath::Sin(U*5+K*2)+.9*FMath::Sin(V*4+U*3);},FRotator(90,14*K-12,0),20);
+    S.Swing(P(205,0,152),P(0,1,0),3.2f,6.4f);
+    S.Parts.Last().Name=TEXT("Bell");
     S.On(TEXT("SetRope"));
     S.Tube(TArray<P>{P(205,34,150),P(204,37,80),P(200,40,10),P(196,42,-60)},1.7,8);
     S.Still();

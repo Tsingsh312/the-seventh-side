@@ -32,14 +32,16 @@ bool AAfterHoursMode::RunRivalCheck()
     }
     if(!Step){
         if(Time<1.2f || bRolling || bHold) return true;
-        const bool Boss=Rival<FRivalDie::FirstLate;
-        const int32 Layer=Boss?1+(Rival-FRivalDie::FirstBoss)/3:Rival<19?1+(Rival-FRivalDie::FirstLate)/2:Rival-18;
+        // Numbers below the bosses are the first floor's own opponents.
+        const bool Early=Rival<FRivalDie::FirstBoss;
+        const bool Boss=!Early && Rival<FRivalDie::FirstLate;
+        const int32 Layer=Early?1:Boss?1+(Rival-FRivalDie::FirstBoss)/3:Rival<19?1+(Rival-FRivalDie::FirstLate)/2:Rival-18;
         Floor.Hero=0;
         Floor.bSelecting=false;
         Floor.Menu=FFloorPlay::EMenu::Home;
         R.Start(471+Rival,0,0,Layer);
         R.Fights=2; R.Wins=1;
-        R.Enemy=Boss?4:Rival-8;
+        R.Enemy=Boss?4:Early?Rival:Rival-8;
         if(Boss) R.BossId=Rival-FRivalDie::FirstBoss;
         R.Turn=0;
         R.HP=90;

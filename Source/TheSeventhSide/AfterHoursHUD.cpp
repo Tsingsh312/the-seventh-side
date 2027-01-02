@@ -1,5 +1,6 @@
 #include "AfterHoursMode.h"
 #include "CombatIcons.h"
+#include "Misc/ScopeExit.h"
 #include "Engine/Texture2D.h"
 #include "DiceText.h"
 #include "Engine/Canvas.h"
@@ -10,7 +11,21 @@ void AAfterHoursHUD::DrawHUD()
     Super::DrawHUD();
     using namespace DiceTable;
     auto* G=GetWorld()->GetAuthGameMode<AAfterHoursMode>();
-    if(!Canvas || !G || G->bHide || G->Dice.Num()!=(G->bFloor?AAfterHoursMode::RackSize:5)) return;
+    if(!Canvas || !G || G->Dice.Num()!=(G->bFloor?AAfterHoursMode::RackSize:5)) return;
+    // On the way down nothing is drawn but the cards being put away.
+    if(G->bFloor && G->Flow.Busy() && !G->StoryView.Busy() && !G->Floor.Route.bBoonOpen){
+        if(G->Flow.Moving() && G->Flow.Age<FOpeningFlow::Stow && !G->Flow.Cards.IsEmpty()) DrawBoon(*G);
+        G->Floor.Hits.Reset();
+        return;
+    }
+    if(G->bFloor && (G->StoryView.Busy() || G->Opening>=0)){
+        if(!FParse::Param(FCommandLine::Get(),TEXT("SceneShots"))) DrawStory(*G);
+        return;
+    }
+    if(G->bHide) return;
+    // A rival with hands sits down first; the figures fade in after.
+    HudOpacity=G->bFloor && !G->Floor.Route.bBoonOpen?G->HudFade():1.f;
+    ON_SCOPE_EXIT{HudOpacity=1.f;};
     if(G->bFloor){
         if(!IconSheet) IconSheet=CombatIcons();
         auto& F=G->Floor;
@@ -18,25 +33,8 @@ void AAfterHoursHUD::DrawHUD()
             DrawHeroes(*G);
             return;
         }
-        if(G->Opening>=0){
-            if(FParse::Param(FCommandLine::Get(),TEXT("SceneShots"))) return;
-            // Only the opponent's name, over the opening shot.
-            const float T=G->Opening;
-            const float Fade=FMath::SmoothStep(.10f,.45f,T)*(1-FMath::SmoothStep(AAfterHoursMode::OpeningHold+.25f,AAfterHoursMode::OpeningHold+.75f,T));
-            FDiceText Pen(Canvas);
-            const FLayout L(Canvas->SizeX,Canvas->SizeY);
-            const FString Name=F.Route.EnemyName();
-#if PLATFORM_MAC
-            // Use the same fallback-capable HUD font as the combat health bar.
-            Pen.Draw(Name,L.X,L.Y+252*L.S+2,52*L.S,FLinearColor(0,0,0,.8f*Fade),.5f);
-            Pen.Draw(Name,L.X,L.Y+252*L.S,52*L.S,FLinearColor(1,.90f,.70f,Fade),.5f);
-#else
-            Pen.Title(Name,L.X,L.Y+252*L.S+2,52*L.S,FLinearColor(0,0,0,.8f*Fade),.5f,12);
-            Pen.Title(Name,L.X,L.Y+252*L.S,52*L.S,FLinearColor(1,.90f,.70f,Fade),.5f,12);
-#endif
-            return;
-        }
-        if(F.bGear || F.Route.PendingGear>=0) DrawGear(*G);
+        if(F.Route.bBoonOpen) DrawBoon(*G);
+        else if(!F.Route.ReadingTale() && (F.bGear || F.Route.PendingGear>=0)) DrawGear(*G);
         else DrawFloor(*G);
         if(G->Time<F.NoticeUntil){
             FDiceText Pen(Canvas);
@@ -47,11 +45,11 @@ void AAfterHoursHUD::DrawHUD()
             Pen.Display(F.Notice,L.X,Y+2,25*L.S,FLinearColor(0,0,0,Opacity),.5f,16);
             Pen.Display(F.Notice,L.X,Y,25*L.S,FLinearColor(1,.85f,.51f,Opacity),.5f,16);
         }
-        if(F.bGear || F.Route.PendingGear>=0) return;
+        if(F.Route.bBoonOpen || F.Route.ReadingTale() || F.bGear || F.Route.PendingGear>=0) return;
         if(F.Route.IsMap()) return;
         if(!G->bHelp && !F.bBag && !F.Act.On() && !F.Route.bEnded){
             if(F.Route.bCombat && F.View.Slot<0) DrawReference(*G);
-            if(F.Route.Gear.Num() && F.View.Slot<0) DrawGear(*G);
+            if(F.Route.Gear.Num() && F.View.Slot<0 && !G->TalkOn() && F.TalkDrop<0) DrawGear(*G);
             if(F.Lesson.Active()) DrawLesson(*G);
             else MaskCue=FFloorLesson::ECue::None;
         }
@@ -113,7 +111,7 @@ void AAfterHoursHUD::DrawHUD()
         const TCHAR* Pairs[]={TEXT("散点   +0"),TEXT("对子   +2"),TEXT("两对   +8"),TEXT("三条   +12"),
             TEXT("葫芦   +16"),TEXT("顺子   +20"),TEXT("四条   +24"),TEXT("五条   +30")};
         for(int i=0;i<8;i++) Text(Pairs[i],X+(i%4-1.5f)*153*S,Y+(-78+i/4*42)*S,19,Gold);
-        Text(TEXT("顺子需要五个连续点数。葫芦是三颗同点加另一对。"),X,Y+14*S,17,Mist);
+        Text(TEXT("顺子需要五个连续点数。葫芦是三条加另一对。"),X,Y+14*S,17,Mist);
         Text(TEXT("双方同时扣血。若同时归零，累计伤害高者胜，相同则平局。"),X,Y+54*S,17,Paper);
         Text(TEXT("空格投掷    点击或按 1–5 从左到右留骰    右键全放开    回车出手"),X,Y+114*S,17,Mist);
         Text(TEXT("长按 R 重开    T 切换对战、自由试掷、三掷挑战    H 隐藏    M 声音"),X,Y+152*S,17,Mist);

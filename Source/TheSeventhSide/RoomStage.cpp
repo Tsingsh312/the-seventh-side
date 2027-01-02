@@ -197,6 +197,8 @@ void AAfterHoursMode::UpdateCounter(float Dt)
         Mesh->SetWorldTransform(FTransform(Item.Pose,View.Goods[J]+FVector(0,0,Raise),FVector(StockSide/(2*Half))));
         Mesh->SetHiddenInGame(false);
     }
+    // The bag, gear and rules pages are laid over the shelf. Its goods come back when they are shut.
+    if(Floor.bBag || Floor.bGear || bHelp) for(auto& Mesh:StockDice) Mesh->SetHiddenInGame(true);
 }
 
 // Drape in the counter's local plane. A flat crown clears each die, with

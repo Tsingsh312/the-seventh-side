@@ -1,8 +1,11 @@
 #include "AfterHoursMode.h"
+#include "RivalHands.h"
+#include "StoryTales.h"
 #include "Scenery.h"
 #include "DieRelics.h"
 #include "FloorRoute.h"
 #include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PointLightComponent.h"
@@ -33,7 +36,21 @@ bool SceneFor(const FFloorRoute& R,FSceneKey& Out)
     }
     if(R.IsMap() || !R.Map.IsValidIndex(R.Current)) return false;
     using E=FFloorRoute::ERoom;
-    switch(R.Map[R.Current].Type){
+    // Rooms with no set of their own borrow one. To give a room its own,
+    // change its line. The watchman is met after a fight, at a gate.
+    static const struct {E Room; ESite Site;} Borrowed[]={
+        {E::Lost,ESite::Netter},{E::Locker,ESite::Pawnshop},{E::Aid,ESite::Lounge},
+        {E::Clock,ESite::Turnstile},{E::Diving,ESite::Mooring},{E::Lane,ESite::Watch},
+        {E::Fight,ESite::Watch}};
+    const E Kind=R.Map[R.Current].Type;
+    const bool Watchman=R.TalkRoom()==E::Fight;
+    for(const auto& Loan:Borrowed)
+        if(Loan.Room==E::Fight?Watchman:Loan.Room==Kind){Out={Loan.Site,R.Layer};return true;}
+    switch(Kind){
+    case E::Tale:
+        if(R.ReadingTale()){Out={DiceTable::Tale(R.Tale).Site,R.Layer};return true;}
+        if(R.Desk()==FFloorRoute::EDesk::Pile){Out={ESite::Hatch,R.Layer};return true;}
+        return false;
     case E::Recycle: Out={ESite::Hatch,R.Layer}; return true;
     case E::Copier: Out={ESite::Mirror,R.Layer}; return true;
     case E::Workshop: Out={ESite::Bench,R.Layer}; return true;
@@ -74,10 +91,17 @@ void AAfterHoursMode::FindPool()
 {
     auto* World=GetWorld();
     for(TActorIterator<AStaticMeshActor> It(World);It;++It) PoolActors.Add(*It);
-    for(TActorIterator<ADirectionalLight> It(World);It;++It) PoolActors.Add(*It);
+    for(TActorIterator<ADirectionalLight> It(World);It;++It){
+        PoolActors.Add(*It);
+        if(auto* L=It->FindComponentByClass<UDirectionalLightComponent>())
+            StoryPool.Add({L,L->Intensity,false});
+    }
     for(TActorIterator<APointLight> It(World);It;++It){
         const FVector At=It->GetActorLocation();
-        if(!At.Equals(FVector(-19,7,44),.5) && !At.Equals(FVector(16,18,30),.5)) PoolActors.Add(*It);
+        const bool Shared=At.Equals(FVector(-19,7,44),.5) || At.Equals(FVector(16,18,30),.5);
+        if(!Shared) PoolActors.Add(*It);
+        if(auto* L=It->FindComponentByClass<UPointLightComponent>())
+            StoryPool.Add({L,L->Intensity,Shared});
     }
     for(TActorIterator<ASkyLight> It(World);It;++It) SkyFill=It->FindComponentByClass<USkyLightComponent>();
     for(TActorIterator<AExponentialHeightFog> It(World);It;++It) Mist=It->FindComponentByClass<UExponentialHeightFogComponent>();
@@ -86,6 +110,7 @@ void AAfterHoursMode::FindPool()
 void AAfterHoursMode::SetScene(const FSceneKey& Key)
 {
     if(bSceneReady && Key==Scene) return;
+    if(bSceneReady) StoryLights(1.f,false);
     if(RoomView.bInside && Opening<0) PoseCamera();
     if(!bSceneReady) FindPool();
     bSceneReady=true;
@@ -127,6 +152,7 @@ void AAfterHoursMode::SetScene(const FSceneKey& Key)
         Mist->SetVolumetricFogEmissive(Pool?FLinearColor(.013f,.027f,.034f):Set.Haze*.10f);
     }
     SceneEye=Set.Eye; SceneLook=Set.Look;
+    SceneShade=Set.Haze*.04f;
     if(!Pool) for(const auto& Part:Set.Parts){
         auto* Actor=GetWorld()->SpawnActor<AActor>();
         auto* Mesh=NewObject<UProceduralMeshComponent>(Actor);
@@ -153,7 +179,7 @@ void AAfterHoursMode::SetScene(const FSceneKey& Key)
         }
         Mesh->SetWorldLocation(Part.Pivot);
         SceneActors.Add(Actor);
-        SceneParts.Add({Mesh,Part.Axis,Part.Degrees,Part.Period,Part.Phase,Part.bSpin,Part.Name});
+        SceneParts.Add({Mesh,Part.Axis,Part.Degrees,Part.Period,Part.Phase,Part.bSpin,Part.Name,Part.Pivot});
     }
     for(const auto& Lamp:Set.Lamps){
         auto* Actor=GetWorld()->SpawnActor<AActor>();
@@ -187,8 +213,8 @@ void AAfterHoursMode::SetScene(const FSceneKey& Key)
 void AAfterHoursMode::OpenScene()
 {
     static const bool Check=FParse::Param(FCommandLine::Get(),TEXT("FloorCheck")) && !FParse::Param(FCommandLine::Get(),TEXT("SceneShots")) &&
-        !FParse::Param(FCommandLine::Get(),TEXT("OpeningCheck"));
-    if(Check) return;
+        !FParse::Param(FCommandLine::Get(),TEXT("OpeningCheck")) && !FParse::Param(FCommandLine::Get(),TEXT("FlowCheck"));
+    if(Check && !bStoryCheck) return;
     Opening=0;
     PoseCamera();
 }
@@ -204,10 +230,29 @@ void AAfterHoursMode::PoseCamera()
         Cam->SetActorLocationAndRotation(Home,Down);
         return;
     }
-    const double T=FMath::Clamp((Opening-OpeningHold)/(OpeningSpan-OpeningHold),0.f,1.f);
+    const double T=StoryView.bApproach && Opening<.42f?1.-Opening/.42:
+        FMath::Clamp((Opening-OpeningHold)/(OpeningSpan-OpeningHold),0.f,1.f);
     const double E=T*T*T*(T*(T*6-15)+10);
     // A slow push while the shot is held keeps it from reading as a still.
     const FVector From=SceneEye+(SceneLook-SceneEye).GetSafeNormal()*(4.*FMath::Min(1.f,Opening/OpeningSpan));
+    // A rival with hands is met at its own height first, then from above.
+    if(HandsOn() && !(StoryView.bApproach && Opening<.42f)){
+        int32 W=0,H=0;
+        if(const auto* PC=GetWorld()->GetFirstPlayerController()) PC->GetViewportSize(W,H);
+        const double Aspect=H?double(W)/H:16./9;
+        const float Run=FMath::Clamp((Opening-OpeningHold)/(OpeningSpan-OpeningHold),0.f,1.f);
+        const auto Seat=WatchView(EWatchView::Seat,Aspect), Look=WatchView(EWatchView::Look,Aspect);
+        const bool Rising=Run>=.56f;
+        const double U=FMath::Clamp(Rising?(Run-.56)/.44:Run/.56,0.,1.);
+        const double S=U*U*U*(U*(U*6-15)+10);
+        const FTransform A=Rising?Seat.Eye:FTransform((SceneLook-From).ToOrientationQuat(),From);
+        const FTransform& B=Rising?Look.Eye:Seat.Eye;
+        Cam->SetActorLocationAndRotation(FMath::Lerp(A.GetLocation(),B.GetLocation(),S),
+            FQuat::Slerp(A.GetRotation(),B.GetRotation(),S));
+        const double Slope=FMath::Lerp(Rising?Seat.VerticalSlope:Look.VerticalSlope,Rising?Look.VerticalSlope:Seat.VerticalSlope,S);
+        Cam->GetCameraComponent()->SetFieldOfView(2*FMath::RadiansToDegrees(FMath::Atan(Aspect*Slope)));
+        return;
+    }
     FVector At=FMath::Lerp(From,Home,E);
     At.Z+=9.*FMath::Sin(E*UE_DOUBLE_PI);
     Cam->SetActorLocationAndRotation(At,FQuat::Slerp((SceneLook-From).ToOrientationQuat(),Down,E));
@@ -229,6 +274,7 @@ void AAfterHoursMode::TickScene(float Dt)
 
 void AAfterHoursMode::SyncScene()
 {
+    if(StoryView.Busy()) return;
     FSceneKey Key;
     if(Floor.bSelecting) SetScene(Key);
     else if(SceneFor(Floor.Route,Key)) SetScene(Key);

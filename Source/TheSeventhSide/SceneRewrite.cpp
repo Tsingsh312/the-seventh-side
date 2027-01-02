@@ -73,6 +73,7 @@ void BuildWordless(FSet& S,int32)
     S.On(TEXT("SetWhite")).Box(P(216,0,-4),P(68,126,80));
     S.On(TEXT("SetMarble")).Box(P(215,0,38),P(74,132,5));
     S.On(TEXT("SetSlate")).Box(P(181,0,15),P(3,114,33));
+    S.Moving(TEXT("Drawer"),P(106,0,13),P(1,0,0));
     S.On(TEXT("SetGreyWood")).Box(P(148,0,3),P(79,106,4));
     for(double Side:{-1.,1.}){
         S.On(TEXT("SetWhite")).Box(P(148,Side*52,13),P(79,3,20));
@@ -91,6 +92,7 @@ void BuildWordless(FSet& S,int32)
         EraserCurls(S,Mound,36,11,2.3);
     }
     S.Swing(P(131,8,83),P(0,1,0),4.5f,8.4f);
+    S.Parts.Last().Name=TEXT("Curls");
     for(int32 Flake=0;Flake<16;++Flake)
         EraserCurls(S,P(132+9*FMath::Sin(Flake*3.),-21+Flake*2.8,34+Flake*2.5),1,.6,.86);
     S.Still();
@@ -104,6 +106,7 @@ void BuildWordless(FSet& S,int32)
 // Feet on the boards, backs hanging into the stars.
 static void InvertedChair(FSet& S,P Feet,double Yaw)
 {
+    S.Moving(TEXT("Furniture"),Feet,P(1,0,0));
     S.Pose=FTransform(FRotator(0,Yaw,180),Feet);
     S.On(TEXT("SetOldOak"));
     for(double Side:{-15.,15.}){
@@ -117,6 +120,7 @@ static void InvertedChair(FSet& S,P Feet,double Yaw)
     for(int32 Slat=-2;Slat<=2;++Slat)
         S.Tube(TArray<P>{P(14,Slat*5,35),P(17,Slat*5,46),P(18,Slat*5,65)},.94);
     S.Pose=FTransform::Identity;
+    S.Still();
 }
 
 void BuildInverted(FSet& S,int32)
@@ -182,6 +186,7 @@ void BuildInverted(FSet& S,int32)
         InvertedChair(S,P(211+End*8,End*76,86.5),End*78);
     InvertedChair(S,P(285,-9,86.5),-12);
 
+    S.Moving(TEXT("Furniture"),P(209,-5,86.5),P(1,0,0));
     S.Pose=FTransform(FRotator(0,9,180),P(209,-5,86.5));
     S.On(TEXT("SetOldOak")).Box(P(0,0,51),P(69,92,5),FRotator::ZeroRotator,1.6);
     S.On(TEXT("SetLead")).Box(P(0,0,48),P(65,89,1.3));
@@ -193,10 +198,12 @@ void BuildInverted(FSet& S,int32)
     S.On(TEXT("SetBone")).Disk(P(-1,12,54),7,1.4);
     S.On(TEXT("SetDarkGlass")).Lathe(P(-1,12,55),TArray<P2>{{0,0},{3.5,0},{4,7},{3.3,7},{2.95,1},{0,1}},24);
     S.Pose=FTransform::Identity;
+    S.Still();
 
     // A freed die, the underside still caked in dust.
     const P Loose(137,-29,36);
     S.Swing(P(137,-29,86),P(1,0,0),3.4f,7.9f);
+    S.Parts.Last().Name=TEXT("LooseDie");
     S.Pose=FTransform(FRotator(-16,24,11),Loose);
     S.On(TEXT("SetBone")).Box(P::ZeroVector,P(12,12,12),FRotator::ZeroRotator,1.45);
     for(double Y:{-2.8,2.8}) for(double Z:{-2.8,2.8})
@@ -310,10 +317,13 @@ void BuildEmpty(FSet& S,int32)
         for(int32 Seat=0;Seat<3;++Seat)
             ColdSeat(S,94+62*Seat+(Side>0?4:0),Side);
     }
-    S.Swing(P(148,0,-.96),P(0,0,1),.95f,9.4f);
-    for(double Side:{-1.,1.}) for(int32 Seat=0;Seat<3;++Seat)
-        SeatShadow(S,94+62*Seat+(Side>0?4:0),Side);
-    S.Still();
+    for(double Side:{-1.,1.}) for(int32 Seat=0;Seat<3;++Seat){
+        const double X=94+62*Seat+(Side>0?4:0);
+        S.Swing(P(X,Side*40,-.96),P(0,0,1),.95f,9.4f);
+        S.Parts.Last().Name=TEXT("Shadow");
+        SeatShadow(S,X,Side);
+        S.Still();
+    }
     S.On(TEXT("SetColdGlow")).Box(P(402,0,67),P(4,17,315));
     S.On(TEXT("SetSlate")).Box(P(302,0,-61),P(145,201,18));
     S.On(TEXT("SetBasalt")).Box(P(301,0,-46),P(125,159,13));

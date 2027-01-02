@@ -237,7 +237,7 @@ bool AAfterHoursMode::RunCueCheck()
         }
         Shot(TEXT("Ready"));
         if(C.bCable && Floor.Cable!=1) return Fail(TEXT("cable missing"));
-        T.Step=C.More.Num()?12:10; PhaseAt=Time+.3; return true;
+        T.Step=C.More.Num() || T.Case>=FirstLaw?12:10; PhaseAt=Time+.3; return true;
     }
     if(T.Step>=12){
         // The rules page over a full table, once.

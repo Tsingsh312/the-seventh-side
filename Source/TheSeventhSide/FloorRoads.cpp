@@ -5,7 +5,7 @@ namespace DiceTable
     // Every layer draws its own silhouette: two or three rooms abreast, now and
     // then a single door, lanes that split and meet in different places. Only
     // the pacing is fixed. Fights and rooms alternate, the boss is thirteenth.
-    void FFloorRoute::LayRoads(FRandomStream& Layout)
+    void FFloorRoute::LayRoads(FRandomStream& Layout,TArray<int32>& Unseen)
     {
         constexpr int32 Last=12;
         auto Chance=[&](int32 Percent){return Layout.RandRange(1,100)<=Percent;};
@@ -117,7 +117,7 @@ namespace DiceTable
         // purse is all but empty.
         TArray<ERoom> Opening={ERoom::Cache,ERoom::Recycle,ERoom::Unknown};
         Shuffle(Opening);
-        TArray<int32> Blank, Unseen;
+        TArray<int32> Blank;
         for(int32 J=0;J<Column[1].Num();++J)
             if(Opening[J]==ERoom::Unknown) Unseen.Add(Column[1][J]);
             else Map[Column[1][J]].Type=Opening[J];

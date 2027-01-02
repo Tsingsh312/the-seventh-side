@@ -1,6 +1,7 @@
 #pragma once
 #include "DiceRound.h"
 #include "FloorRoute.h"
+#include "FloorGear.h"
 #include "FloorDice.h"
 #include "RivalRules.h"
 
@@ -11,7 +12,8 @@ namespace DiceTable
         PutBack, KeepDie, SelectHero, StartRun, Teach, SkipLesson, Heroes, Settings, Home, SetOption, Quit, Gear, GearTake, GearSkip, GearPage, Reference,
         Pause, Resume, SaveRun, LoadRun, LeaveRun, ConfirmLeave, SaveAndLeave,
         Atlas, AtlasGroup, AtlasPage, AtlasPick, Difficulty, Archives,
-        DeskPick, DeskFace, DeskWant, DeskConfirm
+        DeskPick, DeskFace, DeskWant, DeskConfirm,
+        ReplayWorld, TalkDo, TalkAsk, TalkLeave, BoonCard, BoonSub, BoonBack, BoonSkip
     };
 
     inline FVector2D ReferenceSize(float Half){
@@ -107,7 +109,11 @@ namespace DiceTable
     // The HUD and simulation sample the same phase deadlines, including pauses.
     struct FCombatTiming {
         static constexpr float Collect=.44f;
-        static constexpr float Intent=1.06f+Collect;
+        // The gathering of a throw takes .16 s longer than the old flick did.
+        // The rival's own two waits give that back, and the showing of its
+        // roll a little more, for the player's two.
+        static constexpr float Intent=.78f+Collect;
+        static constexpr float RivalStart=.56f, RivalNext=.32f, RivalAgain=.38f;
         static constexpr float Strike=.94f;
         static constexpr float Impact=1.16f;
         static constexpr float Finish=1.48f;
@@ -210,6 +216,37 @@ namespace DiceTable
         int32 Incoming=0, Taken=0, Page=0, Damage=0, Lost=0, Guarded=0;
         int32 Seed=0;
         int32 Level=0, Unlocked=0, Records=0;
+        // Pages ever read, and where the archive and the open page stand.
+        int32 Pages=0, ArchiveSide=0, ArchiveId=INDEX_NONE;
+        int32 TaleLines=1;
+        float TaleAge=0;
+        double TaleGuard=0;
+        // Where the boon page stands. Not saved: a load comes back to the three.
+        int32 BoonPick=INDEX_NONE, BoonDie=INDEX_NONE, BoonSide=INDEX_NONE;
+        // A run has ended before on this save. The first one has no boon.
+        bool bPlayedBefore=false;
+    // A boon was just taken or passed up, so the opening needs no still lead.
+    bool bBoonSeen=false;
+    // The prologue is playing and the painting comes after it.
+    bool bPaintNext=false;
+        // Sentences of the room talk on the page, and whether it was asked back.
+        int32 TalkShown=1;
+        bool bTalkAsked=false;
+        // The talk page's paper, easing from one height to the next.
+        // Lines on a scene fade up; those before InkFrom are already there.
+        int32 InkKey=INDEX_NONE, InkFrom=0, InkTo=0;
+        double InkAt=0;
+        // 0 while a talk is level, then seconds since it ended; -1 when at rest.
+        float TalkDrop=-1;
+        // Seconds since the head began to lift into a talk, and from where.
+        float TalkRise=0;
+        FTransform TalkFrom=FTransform::Identity;
+        // What was on screen when the talk ended, so it can fade away.
+        TArray<const TCHAR*> PartLines;
+        bool bPartAsked=false, bPartFirst=false;
+        int32 PartShown=1;
+        bool bTaleGlide=false;
+        FTransform TaleFrom=FTransform::Identity;
         // Deepest layer each hero has cleared. It decides which dice turn up.
         int32 Depth[FFloorHeroes::HeroCount]={};
         int32 Deepest() const {
@@ -217,10 +254,11 @@ namespace DiceTable
             for(int32 D:Depth) Best=FMath::Max(Best,D);
             return Best;
         }
-        bool Known(int32 Kind) const {
-            const int32 Owner=FFloorDie::OwnerOf(Kind);
-            return FFloorDie::StageOf(Kind)<=(Owner<0?Deepest():Depth[Owner]);
-        }
+        // Story chapters reached and shown. Dice follow the shown ones.
+        FChapters Chapters;
+        // New dice that were on an offer just now. The next choice clears them.
+        TArray<int32> Glimpsed;
+        bool Known(int32 Kind) const {return Chapters.Has(Kind);}
         // Dice in play for one hero, and how many there are in all.
         FIntPoint PoolOf(int32 Who) const {
             FIntPoint Out(0,0);
@@ -236,6 +274,7 @@ namespace DiceTable
         static constexpr int32 CableHit=20;
         int32 Counter=0, DebtShield=0, Cable=INDEX_NONE, Gate=INDEX_NONE;
         bool bLedger=false, bGateUsed=false, bDebt=false, bSecond=false;
+        bool bHurt=false; // The last full round cost life.
         bool bForceRoll=false, bPrimed=false;
         // Draw effects wait here and play out one at a time.
         struct FDraw { int32 Source, Count; bool bReturn; };
@@ -335,9 +374,16 @@ namespace DiceTable
                     (Out.TriggerKinds.Contains(105)?Out.Attack:Out.Block)+=Block;
                     Out.ActiveGear.AddUnique(Id);
                 };
+                if(Route.Boon==FFloorRoute::BoonArmor && Route.BoonLeft>0 && CombatRound==1)
+                    (Out.TriggerKinds.Contains(105)?Out.Attack:Out.Block)+=FFloorRoute::BoonArmorBlock;
                 Worn(24,CombatRound==1,0,5);
                 Worn(25,CombatRound>=4,4,0);
                 Worn(26,Route.HP<=30,3,3);
+                Worn(FFloorGear::Pawn,CombatRound==1,8,-4);
+                Worn(FFloorGear::Rivets,CombatRound>1 && !bHurt,3,0);
+                Worn(FFloorGear::Splinter,Route.Enemy==4 || FFloorRoute::IsElite(Route.Enemy),3,0);
+                Out.Attack=FMath::Max(0,Out.Attack);
+                Out.Block=FMath::Max(0,Out.Block);
             }
             Twist(Out);
             if(Halved()){Out.Attack/=2; Out.Block/=2; Out.Pierce/=2;}
@@ -350,14 +396,17 @@ namespace DiceTable
         // The opponent's rule. Preview, automatic edits and the strike all
         // pass through ForCombat, so they always agree on what it does.
         ERivalLaw Law() const;
+        bool bLawless=false; // The simulator measures what a rule is worth.
         void Twist(FFloorResult& Out) const;
         void Escort(FFloorResult& Out) const;
         FString LawLine() const;
         // Enemy strike and next shield with the rule applied. Before the first
         // throw only the part that does not depend on the hand is known.
+        // Two hands that only block would never finish. The enemy tires first.
+        static constexpr int32 Weary=12;
         FIntPoint Foe() const {
             const FFloorResult Now=Result.Values.IsEmpty()?ForCombat({}):Result;
-            return {FMath::Max(0,Incoming+Now.Threat),FMath::Max(0,RivalGuard+Now.Ward)};
+            return {FMath::Max(0,Incoming+Now.Threat),CombatRound>=Weary?0:FMath::Max(0,RivalGuard+Now.Ward)};
         }
         FFloorChain AutoChain() const {
             return Hand.AutoMods(Route.Bag,Hero,Route.Gear,[this](const FFloorResult& Candidate){

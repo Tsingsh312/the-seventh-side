@@ -12,8 +12,8 @@ namespace DiceTable
         Tether,  // Each die thrown again adds to its strike.
         Convoy,  // Shield left standing stays under the new one.
         Shade,   // The highest attack die counts as one pip.
-        Toll,    // Every third round strikes harder, unless three of a kind answers it.
-        Chase,   // Past half life it strikes harder and drops its guard.
+        Toll,    // Every third round strikes twice as hard, unless three of a kind answers it.
+        Chase,   // Leaps at the highest die. A guard die there halves it.
         Weigh,   // An attack far above the block loses half of the excess.
         Tax,     // High dice pay into its next shield.
         Copyist, // Repeating last round's combination halves the attack.
@@ -24,7 +24,9 @@ namespace DiceTable
         Count
     };
 
-    struct FRivalLaw { const TCHAR* Name; const TCHAR* Rule; };
+    // Break is the answer that turns it, Late how it tightens past half life.
+    // Only bosses have both.
+    struct FRivalLaw { const TCHAR* Name; const TCHAR* Rule; const TCHAR* Break=TEXT(""); const TCHAR* Late=TEXT(""); };
     const FRivalLaw& RivalLaw(ERivalLaw Law);
     // Numbered like FRivalDie: elites 3 and 19..21, bosses 4..12.
     ERivalLaw LawOf(int32 Rival);

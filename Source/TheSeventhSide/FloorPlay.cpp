@@ -3,9 +3,12 @@
 #include "FloorGear.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "AfterHoursMode.h"
+#include "StoryTales.h"
 #include "TableSound.h"
 #include "DiceGeometry.h"
 #include "GameFramework/PlayerController.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Engine/World.h"
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
@@ -21,25 +24,134 @@ static FString PreferenceFile(){
 }
 
 static FString FolioFile(){return FPaths::ProjectSavedDir()/TEXT("Folio.txt");}
+static FString ChapterFile(){return FPaths::ProjectSavedDir()/TEXT("Chapters.txt");}
+static FString RunsFile(){return FPaths::ProjectSavedDir()/TEXT("Runs.txt");}
 
 void AAfterHoursMode::ReadRecords(){
+    Floor.Pages=bFloorCheck?CheckPages:TaleBook::Read(TaleBook::Path(false));
+    StoryLights(1.f,false);
+    StoryView={};
+    if(!bStoryManual) FolioBits=0;
+    else Story::ReadFolio(FolioBits,Floor);
+    StoryLast=INDEX_NONE;
+    bOpeningRush=false;
     FString Text;
     if(!bFloorCheck && FFileHelper::LoadFileToString(Text,*FolioFile())){
-        const int32 Bits=FCString::Atoi(*Text);
-        Floor.Unlocked=(Bits>>15)&3;
-        Floor.Records=Bits&32767;
-        // Two bits a hero. Folios from before the pools opened step by step
-        // only know the bosses, so every hero starts from the deepest one.
-        const int32 Beaten=Floor.Records>>6;
-        const int32 Before=Beaten&0700?3:Beaten&070?2:Beaten&7?1:0;
-        for(int32 I=0;I<FFloorHeroes::HeroCount;++I)
-            Floor.Depth[I]=Bits&(1<<23)?(Bits>>(17+2*I))&3:Before;
+        FolioBits=FCString::Atoi(*Text);
+        Story::ReadFolio(FolioBits,Floor);
     }
     if(bFloorCheck){
         int32 Open=3;
         FParse::Value(FCommandLine::Get(),TEXT("PoolDepth="),Open);
         for(int32& D:Floor.Depth) D=FMath::Clamp(Open,0,3);
+        Floor.Chapters=FChapters{};
+        Floor.Chapters.Reached=Floor.Chapters.Shown=FChapters::Upto(Open);
+    }else{
+        FString Line;
+        Floor.Chapters=FChapters{};
+        if(!FFileHelper::LoadFileToString(Line,*ChapterFile()) || !Floor.Chapters.Read(Line)){
+            // The first start with chapters: take over what the folio already holds.
+            Floor.Chapters=FChapters::Inherit(Floor.Records,Floor.Depth);
+            SaveChapters();
+        }
     }
+    // Saves from before the marker count once they hold any trace of a finished run.
+    // -FirstRun lets a check watch the opening with nothing to choose.
+    // A check has no history of its own, whatever depth it was given.
+    Floor.bPlayedBefore=bFloorCheck ? !FParse::Param(FCommandLine::Get(),TEXT("FirstRun"))
+        : FPaths::FileExists(RunsFile()) || Floor.Records || Floor.Deepest() || Floor.Chapters.Reached;
+}
+
+void AAfterHoursMode::RecordRunEnd()
+{
+    Floor.bPlayedBefore=true;
+    if(!bFloorCheck && !FFileHelper::SaveStringToFile(TEXT("1"),*RunsFile()))
+        UE_LOG(LogTemp,Warning,TEXT("Cannot save run count"));
+}
+
+// A boon taken or passed up both end here: the page is put away and the first
+// fight begins: through the painting if it is up, straight there if not.
+void AAfterHoursMode::BoonDone()
+{
+    Floor.BoonPick=Floor.BoonDie=Floor.BoonSide=INDEX_NONE;
+    Floor.Hits.Reset();
+    StoryView.Guard=.18f;
+    Floor.bBoonSeen=true;
+    if(Flow.Busy()) ReleaseOpening();
+    else EnterFight();
+}
+
+void AAfterHoursMode::BoonAction(EFloorAction Action,int32 Arg)
+{
+    using A=EFloorAction;
+    auto& F=Floor;
+    auto& R=F.Route;
+    const int32 Id=F.BoonPick;
+    // Only the three cards slide away; a sub-page just closes.
+    auto Stow=[&](){
+        Flow.Cards.Reset();
+        if(F.BoonPick<0) for(const int32 Shown:R.BoonOffer()) Flow.Cards.Add(Shown);
+    };
+    auto Take=[&](int32 Boon,int32 Die=INDEX_NONE,int32 Side=INDEX_NONE,int32 Pip=0){
+        Stow();
+        if(!R.TakeBoon(Boon,Die,Side,Pip)) return;
+        UE_LOG(LogTemp,Display,TEXT("BOON: take %d"),Boon);
+        Chime(659.f,.11f);
+        BoonDone();
+    };
+    if(Action==A::BoonSkip && Id<0){
+        Stow();
+        R.bBoonOpen=false;
+        UE_LOG(LogTemp,Display,TEXT("BOON: nothing"));
+        Chime(294.f,.11f);
+        BoonDone();
+    }else if(Action==A::BoonCard && Id<0 && R.BoonOffer().Contains(Arg)){
+        if(Arg==R.BoonExtra || Arg==R.BoonKnife || Arg==R.BoonWager || Arg==R.BoonTrade){
+            F.BoonPick=Arg;
+            F.Hits.Reset();
+            Chime(392.f,.08f);
+        }else Take(Arg);
+    }else if(Action==A::BoonBack && Id>=0){
+        if(F.BoonSide>=0) F.BoonSide=INDEX_NONE;
+        else if(F.BoonDie>=0) F.BoonDie=INDEX_NONE;
+        else F.BoonPick=INDEX_NONE;
+        F.Hits.Reset();
+        Chime(294.f,.08f);
+    }else if(Action==A::BoonSub && Id>=0){
+        if(Id!=R.BoonKnife){Take(Id,Arg);return;}
+        if(F.BoonDie<0){if(R.BoonCarvable(Arg)) F.BoonDie=Arg;}
+        else if(F.BoonSide<0){if(Arg>=0 && Arg<6) F.BoonSide=Arg;}
+        else{Take(Id,F.BoonDie,F.BoonSide,Arg);return;}
+        F.Hits.Reset();
+        Chime(392.f,.08f);
+    }
+}
+
+void AAfterHoursMode::BoonInput(APlayerController* PC,bool Left,bool Right)
+{
+    using A=EFloorAction;
+    auto Down=[PC](FKey Key){return PC->WasInputKeyJustPressed(Key);};
+    const bool Sub=Floor.BoonPick>=0;
+    if(Down(EKeys::Escape)){FloorAction(Sub?A::BoonBack:A::Pause);return;}
+    if(Down(EKeys::F5)){FloorAction(A::SaveRun);return;}
+    if(Down(EKeys::F9) && Floor.bHasSave){FloorAction(A::LoadRun);return;}
+    if(Right && Sub){FloorAction(A::BoonBack);return;}
+    const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six};
+    for(int32 I=0;I<6;++I) if(Down(Keys[I])){
+        // The number keys follow the order on the page.
+        int32 Seen=0;
+        for(const auto Hit:Floor.Hits)
+            if((Hit.Action==A::BoonCard || Hit.Action==A::BoonSub) && Seen++==I){FloorAction(Hit.Action,Hit.Arg);return;}
+        return;
+    }
+    if(!Left) return;
+    for(const auto Hit:Floor.Hits) if(Hit.Contains(Pointer)){FloorAction(Hit.Action,Hit.Arg);return;}
+}
+
+void AAfterHoursMode::SaveChapters() const
+{
+    if(!bFloorCheck && !FFileHelper::SaveStringToFile(Floor.Chapters.Print(),*ChapterFile()))
+        UE_LOG(LogTemp,Warning,TEXT("Cannot save chapters"));
 }
 
 void AAfterHoursMode::RecordVictory(){
@@ -49,9 +161,15 @@ void AAfterHoursMode::RecordVictory(){
     Floor.Records|=1<<Side;
     if(R.Layer==3) Floor.Unlocked=FMath::Max(Floor.Unlocked,FMath::Min(3,R.Difficulty+1));
     Floor.Depth[Floor.Hero]=FMath::Max(Floor.Depth[Floor.Hero],R.Layer);
-    int32 Bits=(1<<23)|(Floor.Unlocked<<15)|Floor.Records;
-    for(int32 I=0;I<FFloorHeroes::HeroCount;++I) Bits|=Floor.Depth[I]<<(17+2*I);
-    if(!bFloorCheck && !FFileHelper::SaveStringToFile(FString::FromInt(Bits),*FolioFile()))
+    FolioBits=Story::VictoryFolio(FolioBits,Floor);
+    SaveFolio();
+    Floor.Chapters.Reach(Floor.Hero,R.Layer,R.BossId);
+    SaveChapters();
+}
+
+void AAfterHoursMode::SaveFolio() const
+{
+    if(!bFloorCheck && !FFileHelper::SaveStringToFile(FString::FromInt(FolioBits),*FolioFile()))
         UE_LOG(LogTemp,Warning,TEXT("Cannot save records"));
 }
 
@@ -65,11 +183,15 @@ void AAfterHoursMode::LoadPreferences(){
         bShake=P.bShake;
         Volume=P.Volume;
         Ambience=P.Ambience;
+        Music=P.Music;
+        bEnglish=P.bEnglish;
     }
+    if(bFloorCheck) bEnglish=FParse::Param(FCommandLine::Get(),TEXT("StoryEnglish"));
+    Story::SetEnglish(bEnglish);
 }
 void AAfterHoursMode::SavePreferences() const {
     if(!bFloorCheck){
-        const Sound::FPreferences P{!bQuiet,bTrails,bExamples,bShake,Volume,Ambience};
+        const Sound::FPreferences P{!bQuiet,bTrails,bExamples,bShake,Volume,Ambience,Music,bEnglish};
         if(!FFileHelper::SaveStringToFile(P.Print(),*PreferenceFile()))
             UE_LOG(LogTemp,Warning,TEXT("Cannot save pool preferences"));
     }
@@ -80,10 +202,14 @@ void AAfterHoursMode::StartFloor()
     bFloor=bDuel=true;
     bHide=bHelp=false;
     ResetHeld=0;
+    DropOpening();
     const int32 LastHero=Floor.Hero;
     Floor=FFloorPlay{};
     Floor.Hero=LastHero;
     ReadRecords();
+    Opening=-1;
+    Chair=DiceTable::FSeat();
+    PoseCamera();
     Floor.bSelecting=true;
     Floor.MenuPointer=Pointer;
     Floor.bHasSave=HasSavedRun();
@@ -91,7 +217,7 @@ void AAfterHoursMode::StartFloor()
     Duel=FDuel{};
     Keeps.Reset(); Sum=0; Values.Init(0,5);
     StowRack();
-    if(bFloorCheck && (!FParse::Param(FCommandLine::Get(),TEXT("HeroCheck")) || TestPhase==9)){
+    if(bFloorCheck && !bStoryManual && !bFlowFilm && (!FParse::Param(FCommandLine::Get(),TEXT("HeroCheck")) || TestPhase==9)){
         int32 Selected=LastHero;
         FParse::Value(FCommandLine::Get(),TEXT("Hero="),Selected);
         Floor.Hero=FMath::Clamp(Selected,0,FFloorHeroes::HeroCount-1);
@@ -113,18 +239,51 @@ void AAfterHoursMode::StartRun(bool Tutorial)
     int32 Entry=1;
     if(bFloorCheck) FParse::Value(FCommandLine::Get(),TEXT("FloorLayer="),Entry);
     Floor.Route.Start(Floor.Seed,Floor.Hero,Tutorial?0:FMath::Clamp(Floor.Level,0,3),FMath::Clamp(Entry,1,3));
+    Floor.Route.Shelf=Floor.Pages;
     Floor.Route.Opened=Floor.Depth[Floor.Hero];
     Floor.Route.Shared=Floor.Deepest();
+    Floor.Route.Chapters=Floor.Chapters.Shown;
+    Floor.Route.Kept=Floor.Chapters.Kept;
     FString Unlocked;
     if(!bFloorCheck && FPaths::FileExists(MementoFile()) && FFileHelper::LoadFileToString(Unlocked,*MementoFile()))
         Floor.Route.Mementos=FCString::Atoi(*Unlocked)&3;
     UE_LOG(LogTemp,Display,TEXT("FLOOR: start seed %d"),Floor.Seed);
     UE_LOG(LogTemp,Display,TEXT("CHART: from=-1 to=%d rank=0 choice=1/1 auto"),Floor.Route.Current);
     Floor.Hits.Reset();
-    EnterFight();
+    if(Entry!=1 || !OpeningShown()){EnterFight();return;}
+    // A run opens on the prologue, then the painting. From the second run on,
+    // three things fall out of the clouds before the painting wakes.
+    Duel=FDuel{};
+    if(!Tutorial && Floor.bPlayedBefore){
+        Floor.Route.bBoonOpen=true;
+        Floor.BoonPick=Floor.BoonDie=Floor.BoonSide=INDEX_NONE;
+        Duel.Step=EStep::Player;
+        UE_LOG(LogTemp,Display,TEXT("BOON: open"));
+    }
+    if(!StoryEnabled()){HoldOpening();return;}
+    StoryView=FStoryStage{};
+    Floor.bPaintNext=true;
+    // A pass is skipped until the card has built it. Put both up now, showing
+    // nothing, so the painting is whole on the frame the prologue lets go.
+    SetSkyDie(true);
+    SkyStage.Pose(0,0,false);
+    SkyStage.Canvas(0,1,0);
+    if(Story::WorldDue(FolioBits)) TravelStory({ESite::Pool,1},EShot::World);
+    else TravelStory(Story::Origin(Floor.Hero),EShot::Prologue);
 }
 
 void AAfterHoursMode::EnterFight()
+{
+    SetTable();
+    StoryFight();
+    const auto& R=Floor.Route;
+    UE_LOG(LogTemp,Display,TEXT("FLOOR: fight %d node %d enemy %d hp %d vs %d bag %d"),
+        R.Fights,R.Nodes,R.Enemy,R.HP,R.EnemyHP,R.Bag.Num());
+}
+
+// The hand drawn and laid in the tray. The opening does this before the camera
+// looks down, so nothing appears in front of it.
+void AAfterHoursMode::SetTable()
 {
     Trial.Reset(0);
     Duel=FDuel{};
@@ -135,14 +294,11 @@ void AAfterHoursMode::EnterFight()
     Floor.Hand=FFloorHand{};
     Floor.Hand.bTimeUsed=Used;
     Floor.EnemyShield=Floor.CarryNext=0;
+    Floor.bHurt=false;
     Floor.NewRound();
     PrepareRack();
-    NextStep=Time+.72f;
-    SyncScene();
-    OpenScene();
-    const auto& R=Floor.Route;
-    UE_LOG(LogTemp,Display,TEXT("FLOOR: fight %d node %d enemy %d hp %d vs %d bag %d"),
-        R.Fights,R.Nodes,R.Enemy,R.HP,R.EnemyHP,R.Bag.Num());
+    NextStep=Time+FCombatTiming::RivalStart;
+    BeginSeat();
 }
 
 void AAfterHoursMode::ShowLesson(FFloorLesson::ECue Cue)
@@ -183,7 +339,7 @@ void AAfterHoursMode::FloorLand()
         if(Mask!=All){
             for(int32 I=0;I<R.EnemyDice();I++) if(Mask & (1<<I)) Keeps.Add(I);
             Duel.Step=EStep::Decide;
-            NextStep=Time+.54f;
+            NextStep=Time+FCombatTiming::RivalAgain;
             return;
         }
         Duel.LockNpc(Values);
@@ -240,8 +396,7 @@ void AAfterHoursMode::ThrowDrawn(int32 Slot)
     Values[Slot]=0;
     auto* Die=Dice[Slot].Get();
     Paint(Slot,Floor.Route.Bag[Floor.Hand.Slots[Slot]].Faces);
-    Die->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-    Launch(Slot,.42f,FMath::FRandRange(-.12f,.12f));
+    QueueToss(Slot,true);
     Die->SetHiddenInGame(false);
     Elapsed=Still=0;
     bRolling=true;
@@ -359,6 +514,10 @@ void AAfterHoursMode::FloorTick(float Dt)
         }
     }
     if(Duel.Step==EStep::Score) SoundAnswer(Floor.ScoreSpan()-(NextStep-Time));
+    if(StoryEnabled() && Duel.Step==EStep::Score && R.HP>0 && !R.EnemyHP && R.Enemy!=FFloorRoute::BossClass){
+        const float Age=Floor.ScoreSpan()-(NextStep-Time);
+        StoryLights(1.f-.6f*FMath::SmoothStep(0.f,FCombatTiming::Finish,Age),false);
+    }
     if(bHold){
         if(bRelease) MoveHand(Dt,Pointer,true);
         return;
@@ -387,7 +546,11 @@ void AAfterHoursMode::FloorTick(float Dt)
         Gather(Pointer,true);
         break;
     case EStep::Reveal:
+    {
+        const int32 BeforeHP=R.EnemyHP;
         Floor.ApplyStrike();
+        if(StoryEnabled() && R.Enemy==FFloorRoute::BossClass)
+            StoryView.Half.Observe(BeforeHP,R.EnemyHP,R.MaxEnemyHP);
         if(Floor.Copied>=0) UE_LOG(LogTemp,Display,TEXT("COPY: kind=%d bag=%d"),Floor.Copied,R.Bag.Num());
         FaceShow=FFaceShow{};
         UE_LOG(LogTemp,Display,TEXT("SHIELD: round=%d foe=%d next=%d carry=%d pierce=%d"),Duel.Round,Floor.EnemyShield,Floor.Strike.ShieldGrant,Floor.CarryNext,Floor.Result.Pierce);
@@ -397,7 +560,9 @@ void AAfterHoursMode::FloorTick(float Dt)
         Duel.Step=EStep::Score;
         NextStep=Time+Floor.ScoreSpan();
         break;
-    case EStep::Score:
+    }
+    case EStep::Score:{
+        const bool HalfDue=StoryView.Half.Take(Follow,R.HP>0 && R.EnemyHP>0);
         if(Follow){
             const int32 Source=Floor.Gate;
             if(Source<0) Floor.BeginSecond();
@@ -420,8 +585,13 @@ void AAfterHoursMode::FloorTick(float Dt)
             Duel.Step=EStep::End;
             StowRack();
             bHide=false;
+            const int32 Previous=Floor.Records;
+            if(R.HP && R.Enemy==FFloorRoute::BossClass && R.Layer==3 && Floor.Depth[Floor.Hero]<3)
+                StoryView.Fresh=R.Awaiting();
             if(R.HP && R.Enemy==4) RecordVictory();
             R.FinishCombat();
+            if(R.bEnded) RecordRunEnd();
+            StoryView.Side=Story::NewSide(Previous,Floor.Records);
             // Copies have left the bag. The last hand may still point at them.
             for(int32& Id:Floor.Hand.Slots) if(!R.Bag.IsValidIndex(Id)) Id=0;
             Floor.Page=0;
@@ -429,6 +599,11 @@ void AAfterHoursMode::FloorTick(float Dt)
             if(R.bEnded) Chime(R.bWon?659.26f:146.83f);
             UE_LOG(LogTemp,Display,TEXT("FLOOR: result %d wins %d hp %d end %d won %d"),
                 R.Fights,R.Wins,R.HP,int(R.bEnded),int(R.bWon));
+            StoryResult();
+            // The watchman's gate arrives through black, never as a cut.
+            FSceneKey Gate;
+            if(StoryEnabled() && R.Talking && R.TalkRoom()==FFloorRoute::ERoom::Fight &&
+               SceneFor(R,Gate) && !(Gate==Scene)) TravelStory(Gate,EShot::None,true);
         }else{
             const int32 Round=Duel.Round+1;
             Duel=FDuel{};
@@ -438,9 +613,11 @@ void AAfterHoursMode::FloorTick(float Dt)
             Floor.NewRound();
             SetRack(true);
             PrepareRack();
-            NextStep=Time+.36f;
+            NextStep=Time+FCombatTiming::RivalNext;
+            if(HalfDue) BeginStory(EShot::Half);
         }
         break;
+    }
     default:break;
     }
 }
@@ -449,19 +626,50 @@ void AAfterHoursMode::FloorAction(EFloorAction Action,int32 Arg)
 {
     using A=EFloorAction;
     auto& R=Floor.Route;
+    if(StoryView.Busy() || Opening>=0) return;
     if(Floor.Act.On() && !(Floor.Act.bCommitting && Action==A::Choose)) return;
     Floor.DiePress.Cancel();
     if(Floor.Lesson.Active()) return;
+    if((Action==A::Choose || Action==A::DeskConfirm) && Floor.Glimpsed.Num()){
+        // A new die loses its dot once its first offer has been decided.
+        for(int32 Kind:Floor.Glimpsed) Floor.Chapters.Unseen.Remove(Kind);
+        Floor.Glimpsed.Reset();
+        SaveChapters();
+    }
     if(Action==A::SkipLesson && Floor.bLesson){
         Floor.bLesson=false;
         Floor.Hits.Reset();
         Chime(523.f,.09f);return;
+    }
+    // Talk is not a move at the table: dice still settling must not swallow it.
+    if(Action==A::TalkAsk || Action==A::TalkDo || Action==A::TalkLeave){
+        if(!TalkOn()) return;
+        Floor.Hits.Reset();
+        if(Action==A::TalkAsk){
+            Floor.bTalkAsked=true;
+            Chime(349.f,.05f);
+            return;
+        }
+        CloseTalk();
+        Chime(392.f,.08f);
+        // Leaving is the room's own way out.
+        const int32 Out=R.FindOption(FFloorRoute::EAction::Skip);
+        if(Action==A::TalkLeave && Out>=0){
+            // Past the same settling dice as the press that asked for it.
+            TGuardValue<bool> Hold(bHold,false), Rolling(bRolling,false), Drawing(bDrawing,false), Drag(bDragPending,false);
+            FloorAction(A::Choose,Out);
+        }
+        return;
     }
     if(bHold || bRolling || bDrawing || bDragPending) return;
     Floor.Hits.Reset();
     if(Action==A::Choose && !Floor.Act.On() && !Floor.bPaused && !Floor.bSelecting &&
        !Floor.bBag && !Floor.bGear && !bHelp && R.PendingGear<0 && BeginRoomAct(Arg)) return;
     if(RunMenuAction(Action,Arg)) return;
+    if(R.bBoonOpen && !Floor.bSelecting){
+        if(!Floor.bPaused) BoonAction(Action,Arg);
+        return;
+    }
     if(Floor.bSelecting){
         if(Action==A::Difficulty){
             Floor.Level=(Floor.Level+Floor.Unlocked+1+Arg)%(Floor.Unlocked+1);
@@ -472,7 +680,7 @@ void AAfterHoursMode::FloorAction(EFloorAction Action,int32 Arg)
         }else if(Action==A::StartRun || Action==A::Teach) StartRun(Action==A::Teach);
         return;
     }
-    if(R.PendingGear>=0){
+    if(R.PendingGear>=0 && !R.ReadingTale()){
         if(Action==A::GearTake || Action==A::GearSkip){
             const int32 Id=R.PendingGear;
             if(Action==A::GearTake) R.Gear.AddUnique(Id);
@@ -517,13 +725,28 @@ void AAfterHoursMode::FloorAction(EFloorAction Action,int32 Arg)
         return;
     }
     case A::Page:
+        if(StoryView.bCard){
+            const int32 Last=FMath::Max(0,(R.Bag.Num()+R.Gear.Num()-1)/14);
+            StoryView.Page=FMath::Clamp(StoryView.Page+Arg,0,Last);
+            return;
+        }
         Floor.View=FDieDisplay{};
         Floor.Page=FMath::Clamp(Floor.Page+Arg,0,Floor.PageCount()-1);
         if(Floor.bBag) Floor.BagLook=Floor.Page*FFloorPlay::BagPage;
         else Floor.Desk=FDeskPick{};
         return;
     case A::Restart:
-        if(R.bEnded && (!R.bWon || Floor.Claimed || R.Mementos==3)) StartFloor();
+        if(StoryView.bCard && Floor.Trophy()){
+            StoryView.bCard=false;
+            Floor.Desk={};
+            Floor.View={};
+            Floor.Page=0;
+            PoseCamera();
+            StoryView.Guard=.18f;
+            return;
+        }
+        // One chapter at most stands between a finished run and the harbour.
+        if(R.bEnded && (!R.bWon || Floor.Claimed || R.Mementos==3) && !BeginChapter()) StartFloor();
         return;
     case A::Remember:
         if(R.bWon && !Floor.Claimed && (Arg==1 || Arg==2) && !(R.Mementos&Arg)){
@@ -531,6 +754,9 @@ void AAfterHoursMode::FloorAction(EFloorAction Action,int32 Arg)
             R.Mementos|=Arg;
             if(!bFloorCheck) Floor.bSaveFailed=!FFileHelper::SaveStringToFile(FString::FromInt(R.Mementos),*MementoFile());
             Chime(659.26f,.11f);
+            StoryView.bCard=true;
+            StoryView.CardAge=1.f;
+            StoryView.Guard=.18f;
         }
         return;
     case A::Choose:{
@@ -546,7 +772,21 @@ void AAfterHoursMode::FloorAction(EFloorAction Action,int32 Arg)
         const int32 Kept=R.HeldMask();
         int32 Thrown=0;
         for(int32 I=0;I<FTrialThrow::Count;++I) if(First || !R.TrialHeld(I)) Thrown|=1<<I;
+        const bool WasReading=R.ReadingTale();
+        const bool WasBody=WasReading && R.TaleStep==0;
+        if(WasBody && !R.CanTurn(Arg)) return;
         R.Choose(Arg);
+        if(WasBody && R.TaleStep==1){
+            Floor.TaleGuard=Time+.20;
+            Floor.Pages|=R.Shelf;
+            if(bFloorCheck) CheckPages|=Floor.Pages;
+            else if(!TaleBook::Merge(TaleBook::Path(false),Floor.Pages)){
+                Floor.Notice=TEXT("无法写入残页记录");
+                Floor.NoticeUntil=Time+2.f;
+                UE_LOG(LogTemp,Warning,TEXT("TALE: failed to save pages"));
+            }
+        }
+        if(WasReading!=R.ReadingTale()) TravelTale();
         if(R.Desk()==EDesk::Trial && (First || Again)) BeginTrial(Thrown,First?R.TrialValues():Before,Again);
         Floor.RoomHover.Reset();
         Floor.View=FDieDisplay{};
@@ -555,6 +795,10 @@ void AAfterHoursMode::FloorAction(EFloorAction Action,int32 Arg)
         if(R.Desk()==EDesk::Trial && !TrialThrow.Mask) Chime((R.HeldMask()&~Kept)?392.f:261.63f,.095f);
         else Chime(392.f,.08f);
         if(R.bCombat) EnterFight();
+        else if(!WasReading && !R.ReadingTale() && StoryEnabled() && !Floor.Act.On()){
+            FSceneKey Target;
+            if(SceneFor(R,Target) && !(Target==Scene)) TravelStory(Target,EShot::None,true);
+        }
         return;
     }
     default:break;
@@ -567,9 +811,73 @@ void AAfterHoursMode::FloorAction(EFloorAction Action,int32 Arg)
     if(Sum && Action==A::Cast) FloorCast();
 }
 
+bool AAfterHoursMode::TalkOn() const
+{
+    const auto& R=Floor.Route;
+    return R.Talking && (!bFloorCheck || bTalkCheck) && !R.bCombat && !R.bEnded && !R.IsMap() &&
+        R.PendingGear<0 && !Floor.bSelecting && !Floor.bPaused && !Floor.bBag && !Floor.bGear &&
+        !bHelp && !Floor.Act.On();
+}
+
+bool AAfterHoursMode::TalkReady() const
+{
+    // A button is only drawn once a press on it will be taken.
+    const bool Guarded=(!bFloorCheck || bStoryManual) && StoryView.Guard>0;
+    return Floor.TalkDrop==0 && Floor.TalkRise>=.7f && !StoryView.Busy() && !Guarded;
+}
+
+void AAfterHoursMode::CloseTalk()
+{
+    if(Floor.TalkDrop==0){
+        Floor.PartLines=Floor.Route.TalkLines();
+        Floor.bPartFirst=Floor.Route.Talking==1;
+        Floor.bPartAsked=Floor.bTalkAsked;
+        Floor.PartShown=Floor.TalkShown;
+    }
+    Floor.Route.Talking=0;
+    Floor.TalkShown=1;
+    Floor.bTalkAsked=false;
+    Floor.Hits.Reset();
+}
+
+void AAfterHoursMode::TalkInput(APlayerController* PC,bool Left,bool Right)
+{
+    using A=EFloorAction;
+    auto Down=[PC](FKey Key){return PC->WasInputKeyJustPressed(Key);};
+    if(Down(EKeys::F5)){FloorAction(A::SaveRun);return;}
+    if(Down(EKeys::F9) && Floor.bHasSave){FloorAction(A::LoadRun);return;}
+    const bool Esc=Down(EKeys::Escape);
+    const bool Next=Left || Down(EKeys::Enter) || Down(EKeys::SpaceBar);
+    const int32 Count=Floor.Route.TalkLines().Num();
+    // A second visit is one sentence; any press goes on into the room.
+    if(Floor.Route.Talking==2){
+        if(Esc || Next || Right){CloseTalk();Chime(392.f,.06f);}
+        return;
+    }
+    if(Floor.TalkShown<Count){
+        if(Esc || Right) Floor.TalkShown=Count;
+        else if(Next) ++Floor.TalkShown;
+        Floor.Hits.Reset();
+        return;
+    }
+    if(Esc){FloorAction(A::Pause);return;}
+    const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three};
+    for(int32 I=0;I<3;++I) if(Down(Keys[I]) && Floor.Hits.IsValidIndex(I)){
+        const auto Hit=Floor.Hits[I];
+        FloorAction(Hit.Action,Hit.Arg);
+        return;
+    }
+    if(!Left){
+        if(Next && TalkReady()) FloorAction(A::TalkDo);
+        return;
+    }
+    for(const auto Hit:Floor.Hits) if(Hit.Contains(Pointer)){FloorAction(Hit.Action,Hit.Arg);return;}
+}
+
 void AAfterHoursMode::FloorInput(APlayerController* PC,bool HasMouse,float Dt)
 {
-    if(Floor.Act.On() || TrialThrow.Mask) return;
+    // Nothing is chosen while the head is still coming down.
+    if(Floor.Act.On() || TrialThrow.Mask || Floor.TalkDrop>0) return;
     using A=EFloorAction;
     auto Down=[PC](FKey Key){return PC->WasInputKeyJustPressed(Key);};
     int32 W,H;
@@ -635,6 +943,18 @@ void AAfterHoursMode::FloorInput(APlayerController* PC,bool HasMouse,float Dt)
         else if(Enter || Space) FloorAction(A::StartRun);
         return;
     }
+    if(R.ReadingTale()){
+        TaleInput(PC,Left,Right);
+        return;
+    }
+    if(R.bBoonOpen){
+        BoonInput(PC,Left,Right);
+        return;
+    }
+    if(TalkOn()){
+        TalkInput(PC,Left,Right);
+        return;
+    }
     if(!bRolling && !bHold && !bDrawing && !bDragPending && !Floor.bBag && !Floor.bGear && !bHelp &&
        Floor.View.Slot<0 && Floor.View.Drag<0 && Pressed.Slot<0){
         if(Down(EKeys::Escape) && !Floor.bLesson){
@@ -643,7 +963,8 @@ void AAfterHoursMode::FloorInput(APlayerController* PC,bool HasMouse,float Dt)
         if(Down(EKeys::F5)){FloorAction(A::SaveRun);return;}
         if(Down(EKeys::F9) && Floor.bHasSave){FloorAction(A::LoadRun);return;}
     }
-    if(R.PendingGear>=0){
+    if(StoryCardInput(PC,HasMouse)) return;
+    if(R.PendingGear>=0 && !R.ReadingTale()){
         if(Click()) return;
         if(Enter || Space || Down(EKeys::One)) FloorAction(A::GearTake);
         else if(Down(EKeys::Two) || Down(EKeys::Escape)) FloorAction(A::GearSkip);

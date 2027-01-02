@@ -20,6 +20,10 @@ void AAfterHoursHUD::DrawFloor(AAfterHoursMode& G)
     FCombatPaint B(Canvas);
     if(B.L.S<=0) return;
     F.Hits.Reset();
+    if(R.ReadingTale()){DrawTale(G);return;}
+    // A talk that has just ended fades, then nothing stands over the descent.
+    if(G.TalkOn() || (F.TalkDrop>0 && !R.IsMap())){DrawRoomTalk(G);return;}
+    if(!G.bHelp && !F.bBag && R.bEnded && (G.StoryView.bCard || !F.Trophy())){DrawStoryCard(G);return;}
     if(!G.bHelp && !F.bBag && R.IsMap()){DrawRoomMap(G);return;}
     if(!G.bHelp && F.View.Slot>=0){DrawDisplay(G);return;}
     if(!G.bHelp && F.Screen()!=EDesk::None){DrawDesk(G);return;}
@@ -40,21 +44,18 @@ void AAfterHoursHUD::DrawFloor(AAfterHoursMode& G)
     const bool Paged=F.PageCount()>1;
     TArray<FString> Lines;
     if(!Overlay && !R.bEnded) R.Note.ParseIntoArrayLines(Lines);
-    const FString Flavor=Overlay || R.bEnded?FString():FString(R.Flavor());
-    if(!Flavor.IsEmpty()) Lines.Add(Flavor);
+    const bool AtBoss=R.Map.IsValidIndex(R.Current) && R.Map[R.Current].Type==FFloorRoute::ERoom::Boss;
+    const FString Flavor=Overlay || R.bEnded || !AtBoss?FString():FString(R.Flavor());
+    if(!Flavor.IsEmpty()) Lines.Append(Story::Wrap(Flavor));
     const float Header=148.f+Lines.Num()*28.f;
     const float Footer=Paged?83.f:38.f;
-    const float Height=Overlay?704.f:R.bEnded?526.f:FMath::Min(700.f,Header+Count*81.f+Footer);
-    const float Width=Overlay?966.f:R.bEnded?676.f:Count>3?919.f:700.f;
+    const float Height=Overlay?704.f:FMath::Min(700.f,Header+Count*81.f+Footer);
+    const float Width=Overlay?966.f:Count>3?919.f:700.f;
     const float Top=450-Height*.5f, Bottom=450+Height*.5f, Left=-Width*.5f;
     auto Control=[&](P At,float W,float H,A Action,int32 Index=0){
         const FFloorHit Item{B.Pt(At),P(W,H)*(.5*B.L.S),Action,Index};
         F.Hits.Add(Item);
         return Item.Contains(G.Pointer);
-    };
-    auto Ref=[&](P At,I Mark,int32 Value,C Tone){
-        B.Mark(Mark,At-P(26,0),24,Tone);
-        B.Number(Value,At+P(10,0),23,Tone);
     };
     auto DrawPages=[&](){
         if(!Paged) return;
@@ -121,7 +122,15 @@ void AAfterHoursHUD::DrawFloor(AAfterHoursMode& G)
         if(R.bCombat){
             B.Label(R.EnemyName(),{-441,715},17,Muted,126,0);
             const auto Law=F.Law();
-            if(Law!=ERivalLaw::None) B.Label(RivalLaw(Law).Rule,{76,715},16,Gold,350,0);
+            if(Law!=ERivalLaw::None){
+                const auto& Text=RivalLaw(Law);
+                const bool Deep=*Text.Break!=0;
+                B.Label(Text.Rule,{76,Deep?694.:715.},16,Gold,350,0);
+                if(Deep){
+                    B.Label(Text.Break,{76,715},16,Jade,350,0);
+                    B.Label(Text.Late,{76,736},16,Muted,350,0);
+                }
+            }
             else if(!R.bOldCast) B.Label(FRivalDie::Habit(R.Rival()),{76,715},16,Gold,350,0);
             // Identical dice share one print with a count, attack before guard.
             struct FPrint { FString Print; bool bGuard; int32 Count; };
@@ -144,23 +153,6 @@ void AAfterHoursHUD::DrawFloor(AAfterHoursMode& G)
         B.Label(TEXT("B   骰袋          G   装备          M   声音          H   界面          长按 R   重开          Esc   返回"),{0,Bottom-37},16,Muted,808);
         return;
     }
-    if(R.bEnded){
-        B.Mark(Crest,{0,Top+152},75,Accent);
-        B.Label(FFloorHeroes::Name(F.Hero),{0,Top+219},24,Accent);
-        const FString Result=FString::Printf(TEXT("第 %d 层    %d 站     ·     %d 胜"),R.Layer,R.TotalNodes(),R.Wins);
-        B.Label(R.bWon?Result:Result+TEXT("     ·     ")+R.EnemyName(),{0,Top+266},19,Paper,Width-65);
-        Ref({-132,Top+321},I::Sword,F.Damage,Gold);
-        Ref({0,Top+321},I::Shield,F.Guarded,Jade);
-        Ref({132,Top+321},I::Heart,F.Lost,B.Red);
-        if(F.Claimed) B.Label(F.bSaveFailed?TEXT("无法写入收藏记录"):TEXT("已收藏   ")+FFloorDie(F.Claimed==1?35:20).Name(),
-            {0,Top+372},18,Gold,Width-65);
-        const P At(0,Bottom-96);
-        const bool Again=Control(At,292,60,A::Restart);
-        B.FloatingLabel(TEXT("再来一局"),At-P(0,Again?3:0),23,Again?Gold:Paper);
-        B.Label(FString::Printf(TEXT("本局编号  %d"),F.Seed),{0,Bottom-35},16,Muted,Width-65);
-        return;
-    }
-
     B.Label(R.Progress(),{0,Top+100},17,Gold,Width-70);
     for(int32 J=0;J<Lines.Num();J++){
         const bool Aside=!Flavor.IsEmpty() && J==Lines.Num()-1;
@@ -183,7 +175,7 @@ void AAfterHoursHUD::DrawFloor(AAfterHoursMode& G)
         if(Price || !Detail.IsEmpty()){
             const int32 Piece=R.OptionGear(Id);
             const double L=Left+(Piece<0?70:124)+(Focus?7:0);
-            if(Piece>=0) GearArt::DrawItem(B,{Left+82.,Y},Focus?53:47,Piece);
+            if(Piece>=0) GearArt::DrawItem(B,{Left+82.,Y},Focus?54:48,Piece);
             B.FloatingLabel(R.Options[Id],{L,Y-(Detail.IsEmpty()?0:12)},21,Tint,Wide-172,0);
             if(Price) B.FloatingLabel(FString::Printf(TEXT("%d 金币"),Price),{-Left-74,Y},20,
                 Available?Gold:Muted,108,1);

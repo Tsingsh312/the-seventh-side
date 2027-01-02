@@ -136,13 +136,39 @@ namespace RunFile
         if(!IO.Reading || IO.Root->HasField(TEXT("OldCast"))) RUN_FIELD(OldCast);
         bool OldRoads=IO.Reading || R.bOldRoads;
         if(!IO.Reading || IO.Root->HasField(TEXT("OldRoads"))) RUN_FIELD(OldRoads);
+        bool OldTales=IO.Reading || R.bOldTales;
+        if(!IO.Reading || IO.Root->HasField(TEXT("OldTales"))) RUN_FIELD(OldTales);
         if(!IO.Good || !FMath::IsWithinInclusive(Layer,1,3) || !FMath::IsWithinInclusive(Difficulty,0,3)) return false;
-        if(IO.Reading) R.Start(F.Seed,F.Hero,Difficulty,Layer,Legacy,FewShops,OldCast,OldRoads);
+        if(IO.Reading) R.Start(F.Seed,F.Hero,Difficulty,Layer,Legacy,FewShops,OldCast,OldRoads,OldTales);
+        // Saves without these are read with no page open.
+        if(!IO.Reading || IO.Root->HasField(TEXT("R.Tale"))) RUN_FIELD(R.Tale);
+        if(!IO.Reading || IO.Root->HasField(TEXT("R.TaleStep"))) RUN_FIELD(R.TaleStep);
+        if(!IO.Reading || IO.Root->HasField(TEXT("R.TalePick"))) RUN_FIELD(R.TalePick);
+        if(!IO.Reading || IO.Root->HasField(TEXT("R.Heard"))) RUN_FIELD(R.Heard);
+        if(!IO.Reading || IO.Root->HasField(TEXT("R.Shelf"))) RUN_FIELD(R.Shelf);
+        // Saves without these have heard nothing and have no talk open.
+        if(!IO.Reading || IO.Root->HasField(TEXT("R.Talked"))) RUN_FIELD(R.Talked);
+        if(!IO.Reading || IO.Root->HasField(TEXT("R.Talking"))) RUN_FIELD(R.Talking);
+        // Saves without these never had a boon.
+        if(!IO.Reading || IO.Root->HasField(TEXT("R.Boon"))) RUN_FIELD(R.Boon);
+        if(!IO.Reading || IO.Root->HasField(TEXT("R.BoonLeft"))) RUN_FIELD(R.BoonLeft);
+        if(!IO.Reading || IO.Root->HasField(TEXT("R.bBoonOpen"))) RUN_FIELD(R.bBoonOpen);
+        if(!IO.Good || R.Boon<INDEX_NONE || R.Boon>=FFloorRoute::Boons ||
+           R.BoonLeft<0 || R.BoonLeft>FFloorRoute::BoonArmorFights) return false;
+        if(!IO.Good) return false;
         // Runs begun with every die in the pool keep it.
         for(int32* Depth:{&R.Opened,&R.Shared}){
             const TCHAR* Key=Depth==&R.Opened?TEXT("R.Opened"):TEXT("R.Shared");
             if(!IO.Reading || IO.Root->HasField(Key)) IO.Field(Key,*Depth);
             if(!IO.Good || !FMath::IsWithinInclusive(*Depth,0,3)) return false;
+        }
+        // The chapters shown when the run began. A save without them keeps the
+        // layered pool above until its run ends.
+        const bool Snapshot=IO.Reading?IO.Root->HasField(TEXT("R.Chapters")):R.Chapters>=0;
+        if(Snapshot){
+            RUN_FIELD(R.Chapters); RUN_FIELD(R.Kept);
+            if(!IO.Good || R.Chapters<0 || !FChapters::Valid(R.Chapters) || R.Kept.Num()>=FFloorDie::Count ||
+               R.Kept.ContainsByPredicate([](int32 K){return K<1 || K>=FFloorDie::Count;})) return false;
         }
         if(Schema>=2){
             RUN_FIELD(R.Gold); RUN_FIELD(R.PaidRemovals); RUN_FIELD(R.PriorFights); RUN_FIELD(R.Marks);
@@ -160,6 +186,8 @@ namespace RunFile
             // Later dice have never been acquired by an older run.
             if(IO.Reading && ((Schema<3 && R.Copies.Num()==114) || R.Copies.Num()==FFloorDie::Carbon)) R.Copies.SetNumZeroed(FFloorDie::Count);
             RUN_FIELD(F.Energy); RUN_FIELD(F.bLedger);
+            // Runs saved before the rivets existed have nothing to remember.
+            if(!IO.Reading || IO.Root->HasField(TEXT("F.bHurt"))) RUN_FIELD(F.bHurt);
             if(!IO.Good || R.Gold<0 || R.Gold>1000000 || R.PaidRemovals<0 || R.PaidRemovals>512 || R.PriorFights<0 ||
                R.PriorFights>100 || R.Marks<0 || R.Marks>10000 || F.Energy<0 || F.Energy>10000 ||
                R.Copies.Num()!=FFloorDie::Count || R.Copies.ContainsByPredicate([](int32 N){return N<0 || N>512;}) ||
@@ -245,7 +273,7 @@ namespace RunFile
             }
             R.Choices.Reset();
             for(int32 I=0;I<Actions.Num();I+=3){
-                if(Actions[I]<0 || Actions[I]>int32(FFloorRoute::EAction::PayRemove)) return false;
+                if(Actions[I]<0 || Actions[I]>int32(FFloorRoute::EAction::Close)) return false;
                 R.Choices.Add({FFloorRoute::EAction(Actions[I]),Actions[I+1],Actions[I+2]});
             }
             // Plain dice took on the hero's own names. Alternate the two sides,
@@ -261,7 +289,8 @@ namespace RunFile
                     if(C.Action==FFloorRoute::EAction::Copy && C.A==0 && R.Bag.IsValidIndex(C.B-1)) C.A=R.Bag[C.B-1].Kind;
             }
         }
-        if(R.bCombat){
+        // Nothing is dealt while the boons are still on offer.
+        if(R.bCombat && !R.bBoonOpen){
             RUN_FIELD(D.Round); RUN_FIELD(D.Rolls); RUN_FIELD(D.NpcHand);
             RUN_FIELD(F.RivalFirst); RUN_FIELD(F.RivalKeep);
             int32 LegacyMod=INDEX_NONE;
@@ -360,10 +389,19 @@ namespace RunFile
 
         if((R.IsMap() && (R.bCombat || (!Arrival && R.Destinations!=Expected))) || R.bCombat!=R.Choices.IsEmpty()) return false;
         if(Node.Type==FFloorRoute::ERoom::Shop && R.ShopGear<0) return false;
+        if(!R.ValidTaleState(Arrival,Revisit)) return false;
+        // Talk is decoration: one that does not fit the room is simply over.
+        if(R.Talking<0 || R.Talking>2 || R.TalkRoom()==FFloorRoute::ERoom::Unknown) R.Talking=0;
         using A=FFloorRoute::EAction;
         for(const auto& Choice:R.Choices){
             const int32 I=Choice.A,J=Choice.B;
             switch(Choice.Action){
+                case A::Turn:
+                    if(!R.ReadingTale() || R.TaleStep!=0 || I<0 || I>=R.Choices.Num() || J!=0) return false;
+                    break;
+                case A::Close:
+                    if(!R.ReadingTale() || R.TaleStep!=1 || I!=0 || J!=0) return false;
+                    break;
                 case A::Next: if(!R.Destinations.Contains(I)) return false; break;
                 case A::Copy:
                     // Schema 1 offered a kind only. New mirrors reference a 1-based instance.
@@ -377,7 +415,7 @@ namespace RunFile
                     break;
                 case A::BuyGear: if(!R.InShop() || R.ShopGear<0 || (R.ShopSold&8)) return false; break;
                 case A::RerollShop: if(!R.InShop() || R.bShopRolled) return false; break;
-                case A::PayRemove: if(!R.InShop() || R.Bag.Num()<=FFloorRoute::MinBag) return false; break;
+                case A::PayRemove: if(!R.InShop() || R.Keepable()<=FFloorRoute::MinBag) return false; break;
                 case A::Advance:
                     if(R.Layer>=3 || Node.Rival!=4 || I<0 || I>1 || J<0 || J>=FFloorGear::Count) return false;
                     break;
@@ -435,6 +473,11 @@ namespace RunFile
         if(!R.bCombat){
             MigrateGate();
             D.Step=EStep::End;
+            return true;
+        }
+        if(R.bBoonOpen){
+            if(R.Fights!=1 || R.Wins || R.Nodes!=1 || R.Boon>=0 || !H.Slots.IsEmpty()) return false;
+            D.Step=EStep::Player;
             return true;
         }
         const int32 Laid=H.Slots.Num(), Outside=~H.All();
@@ -618,6 +661,81 @@ bool FFloorCatalogueSaveTest::RunTest(const FString& Parameters)
     }
     return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FChapterRunTest,"TheSeventhSide.Story.Chapters.Run",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FChapterRunTest::RunTest(const FString& Parameters)
+{
+    using namespace DiceTable;
+    FRunSnapshot Source;
+    auto& R=Source.F.Route;
+    Source.F.Seed=314;
+    R.Start(314,0);
+    R.Chapters=FChapters::Bit(1);
+    R.Kept={103};
+    R.EnemyHP=0;
+    R.FinishCombat();
+    R.PendingGear=INDEX_NONE;
+    TestTrue(TEXT("Shown chapter"),R.CanAcquire(54));
+    TestTrue(TEXT("Kept from the old save"),R.CanAcquire(103));
+    TestTrue(TEXT("Open from the start"),R.CanAcquire(51));
+    TestFalse(TEXT("Not shown yet"),R.CanAcquire(50));
+    TestEqual(TEXT("Nothing announced during the run"),R.Awaiting(),0);
+    RunFile::FFields IO;
+    if(!TestTrue(TEXT("Written"),Source.Transfer(IO))) return false;
+    IO.Reading=true;
+    {
+        FRunSnapshot Loaded;
+        TestTrue(TEXT("Read"),Loaded.Transfer(IO) && Loaded.Restore());
+        TestEqual(TEXT("Snapshot"),Loaded.F.Route.Chapters,R.Chapters);
+        TestTrue(TEXT("Kept dice"),Loaded.F.Route.Kept==R.Kept);
+    }
+    // A run saved before there were chapters keeps its layered pool.
+    IO.Root->RemoveField(TEXT("R.Chapters"));
+    IO.Root->RemoveField(TEXT("R.Kept"));
+    IO.Good=true;
+    FRunSnapshot Old;
+    TestTrue(TEXT("Old save reads"),Old.Transfer(IO) && Old.Restore());
+    TestEqual(TEXT("No snapshot"),Old.F.Route.Chapters,-1);
+    TestTrue(TEXT("Layered pool"),Old.F.Route.CanAcquire(50));
+    Old.F.Route.Opened=Old.F.Route.Shared=0;
+    TestFalse(TEXT("Still by layer"),Old.F.Route.Unlocked(103));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRelicSaveTest,"TheSeventhSide.Floor.Gear.OldSave",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRelicSaveTest::RunTest(const FString& Parameters)
+{
+    using namespace DiceTable;
+    FRunSnapshot Source;
+    auto& R=Source.F.Route;
+    Source.F.Seed=314;
+    R.Start(314,0);
+    R.EnemyHP=0;
+    R.FinishCombat();
+    R.PendingGear=INDEX_NONE;
+    R.Gear={0,12,29,FFloorGear::Splinter};
+    Source.F.bHurt=true;
+    RunFile::FFields IO;
+    if(!TestTrue(TEXT("Written"),Source.Transfer(IO))) return false;
+    IO.Reading=true;
+    {
+        FRunSnapshot Loaded;
+        TestTrue(TEXT("Read"),Loaded.Transfer(IO) && Loaded.Restore());
+        TestTrue(TEXT("Same pieces"),Loaded.F.Route.Gear==R.Gear);
+        TestTrue(TEXT("Last round remembered"),Loaded.F.bHurt);
+    }
+    IO.Root->RemoveField(TEXT("F.bHurt"));
+    IO.Good=true;
+    FRunSnapshot Old;
+    TestTrue(TEXT("Save without the field reads"),Old.Transfer(IO) && Old.Restore());
+    TestFalse(TEXT("Nothing to remember"),Old.F.bHurt);
+    TestTrue(TEXT("Old numbers keep their pieces"),Old.F.Route.Gear==R.Gear);
+    return true;
+}
 #endif
 
 bool AAfterHoursMode::CanSaveRun() const
@@ -625,7 +743,7 @@ bool AAfterHoursMode::CanSaveRun() const
     const auto& R=Floor.Route;
     // A die still rolling over to its new face has no pose worth keeping.
     for(const auto& Turn:Turns) if(Turn.bOn && !Turn.bDone) return false;
-    return bFloor && !Floor.bSelecting && !R.bEnded && !R.Trail.IsEmpty() &&
+    return bFloor && Opening<0 && (!Flow.Busy() || R.bBoonOpen) && !StoryView.Busy() && !Floor.bSelecting && !R.bEnded && !R.Trail.IsEmpty() &&
         !Floor.Act.On() && !TrialThrow.Mask && !Floor.Lesson.Active() && !bRolling && !bDrawing && !bHold && !bDragPending && !bCollectNpc &&
         Floor.View.Slot<0 && Floor.View.Drag<0 && Floor.DiePress.Slot<0 &&
         // BeforeRoll is captured anew at release/cast. Never checkpoint a
@@ -683,21 +801,25 @@ bool AAfterHoursMode::LoadRun()
     SetRack(false);
     for(auto& Mesh:DisplayDice) Mesh->SetHiddenInGame(true);
     Floor=MoveTemp(Data.F);
+    // A talk left open comes back at its buttons, not sentence by sentence.
+    if(Floor.Route.Talking) Floor.TalkShown=99;
     ReadRecords();
     Duel=MoveTemp(Data.D);
     Values=MoveTemp(Data.Values);
     bDuel=true;
+    DropOpening();
     bCollectNpc=bHide=bHelp=bRelease=false;
     ResetHeld=Charge=Power=Aim=Elapsed=Still=0;
     Trial.Reset(0);
     NextStep=Time;
     Opening=-1;
-    PoseCamera();
+    if(Floor.Route.ReadingTale()) TravelTale();
+    else PoseCamera();
     Sum=0;
     Status.Reset();
     Hover=INDEX_NONE;
     Keeps.Reset();
-    if(Floor.Route.bCombat){
+    if(Floor.Route.bCombat && !Floor.Route.bBoonOpen){
         for(int32 I=TableCount();I<Dice.Num();I++) Dice[I]->SetHiddenInGame(true);
         for(int32 I=0;I<TableCount();I++){
             auto* Die=Dice[I].Get();

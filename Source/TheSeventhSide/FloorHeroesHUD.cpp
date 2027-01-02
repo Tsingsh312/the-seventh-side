@@ -1,6 +1,7 @@
 #include "AfterHoursMode.h"
 #include "TableSound.h"
 #include "FloorHeroes.h"
+#include "StoryText.h"
 #include "CombatPaint.h"
 #include "ImageUtils.h"
 #include "Engine/Texture2D.h"
@@ -85,20 +86,14 @@ void AAfterHoursHUD::DrawHeroes(AAfterHoursMode& G)
     }
     if(F.Menu==Menu::Archives){
         const bool Hot=Hit({-482,85},132,60,A::Home);
-        Type(TEXT("Back"),{-482,85},24,Hot?Gold:Pearl,.5f,12,true);
+        Type(TEXT("Back"),{-482,85},24,F.MenuIndex==0 || (F.MenuIndex<0 && Hot)?Gold:Pearl,.5f,12,true);
         Type(TEXT("Archives"),{0,82},46,Ivory,.5f,-8);
-        B.Label(TEXT("诸神离席后，骰桌成了临时停火区。桌脚下垫着一叠草稿纸，正好补上骰子削去的一角。"),{0,158},19,Pearl,1050);
-        static const TCHAR* const Names[]={TEXT("余烬王庭"),TEXT("逆流之海"),TEXT("万名墓园"),TEXT("白塔议会"),TEXT("无梦星群"),TEXT("空席")};
-        static const TCHAR* const Items[]={TEXT("冷蜡块、王冠内衬"),TEXT("倒流瓶、无邮资信件"),TEXT("素石碑、磨平骨签"),TEXT("重影玻璃、作废契约"),TEXT("停摆星盘、废底片"),TEXT("凉椅背、半杯茶")};
-        static const TCHAR* const Notes[]={TEXT("宝座空着，灰圈不再烫手。"),TEXT("潮头退净，岸边只剩旧桩。"),TEXT("同名太多，改用编号点名。"),TEXT("门牌对得上，钥匙插不进锁。"),TEXT("答案写满，纸边空出白条。"),TEXT("桌对面没留人影，杯沿有唇印。")};
-        for(int32 I=0;I<6;++I){
-            const double Y=245+I*94;
-            const bool Known=(F.Records&(1<<I))!=0;
-            B.Label(Names[I],{-480,Y},25,Known?Gold:Pearl,148,0);
-            B.Label(Known?Items[I]:TEXT("残件未收录"),{-291,Y},20,Known?Ivory:Pearl,240,0);
-            if(Known) B.Label(Notes[I],{-34,Y},20,Ivory,470,0);
-        }
-        B.Label(TEXT("Timeleap    背面砂纸磨平，钢印「限用 1 次，作废不补」。"),{0,824},17,Pearl,940);
+        const auto Intro=Story::Wrap(Story::ArchiveIntro());
+        for(int32 I=0;I<Intro.Num();++I) B.Label(Intro[I],{0,148.+I*27},19,Pearl,1050);
+        DrawArchives(G);
+        const bool Again=Hit({-500,850},320,46,A::ReplayWorld);
+        const V Pt=B.Pt({-500,850});
+        B.Pen.Title(TEXT("重看开场"),Pt.X,Pt.Y,24*B.L.S,Again?Gold:Ivory,.5f);
         return;
     }
     if(F.Menu!=Menu::Heroes){
@@ -116,10 +111,10 @@ void AAfterHoursHUD::DrawHeroes(AAfterHoursMode& G)
 
         int32 Index=0;
         auto Row=[&](const TCHAR* Label,A Action,bool Enabled=true,int32 Arg=0,const TCHAR* Value=nullptr){
-            const double Y=(Home?370.:361.)+Index*65.;
+            const double Y=Options?322.+Index*56.:(Home?370.:361.)+Index*65.;
             const double W=Value?402:296;
             const V At(X+6,Y);
-            if(Enabled) Hit(At+V(W*.5-15,0),W+30,60,Action,Arg);
+            if(Enabled) Hit(At+V(W*.5-15,0),W+30,Options?52.:60.,Action,Arg);
             const bool Hot=Enabled && (F.MenuIndex>=0?F.MenuIndex==F.Hits.Num()-1:F.Hits.Last().Contains(G.Pointer));
             float& Focus=RowFocus[Index++];
             Focus=FMath::FInterpTo(Focus,Hot?1.f:0.f,Dt,15.f);
@@ -141,9 +136,22 @@ void AAfterHoursHUD::DrawHeroes(AAfterHoursMode& G)
             static const TCHAR* const Levels[]={TEXT("Off"),TEXT("25%"),TEXT("50%"),TEXT("75%"),TEXT("100%")};
             Row(TEXT("Sound"),A::SetOption,true,0,Levels[G.bQuiet?0:G.Volume]);
             Row(TEXT("Ambience"),A::SetOption,true,3,Levels[G.Ambience]);
+            Row(TEXT("Music"),A::SetOption,true,5,Levels[G.Music]);
             Row(TEXT("Hit Shake"),A::SetOption,true,4,G.bShake?TEXT("On"):TEXT("Off"));
             Row(TEXT("Attack Trails"),A::SetOption,true,1,G.bTrails?TEXT("On"):TEXT("Off"));
             Row(TEXT("Combo Examples"),A::SetOption,true,2,G.bExamples?TEXT("On"):TEXT("Off"));
+            {
+                // The one row with Chinese on it, so it uses the Chinese face.
+                const double Y=322.+Index*56.;
+                Hit({X+246,Y},520,52,A::SetOption,6);
+                const bool Hot=F.MenuIndex>=0?F.MenuIndex==F.Hits.Num()-1:F.Hits.Last().Contains(G.Pointer);
+                float& Focus=RowFocus[Index++];
+                Focus=FMath::FInterpTo(Focus,Hot?1.f:0.f,Dt,15.f);
+                Serif(TEXT("剧情语言 / Story"),{X+6+10.*Focus,Y},27,FMath::Lerp(Pearl*C(.66f,.66f,.66f),C(1.f,.79f,.45f),Focus));
+                Serif(TEXT("中文"),{X+300,Y},25,G.bEnglish?Pearl*C(.6f,.6f,.6f):Gold);
+                Serif(TEXT("·"),{X+366,Y},25,Pearl);
+                Serif(TEXT("English"),{X+390,Y},25,G.bEnglish?Gold:Pearl*C(.6f,.6f,.6f));
+            }
             Row(TEXT("Back"),A::Home);
         }else if(F.Menu==Menu::Pause){
             Row(TEXT("Resume"),A::Resume);
@@ -194,14 +202,8 @@ void AAfterHoursHUD::DrawHeroes(AAfterHoursMode& G)
     const bool GoBack=Hit(Back,125,56,A::Home);
     Type(TEXT("Back"),Back,24,GoBack?Gold:Pearl,.5f,12,true);
     for(int32 K=0;K<Rules::HeroCount;K++)
-        Serif(Rules::Name(K),{Middle[K],662},FMath::Lerp(27.f,43.f,PortraitFocus[K]),
+        Serif(Story::HeroTitle(K),{Middle[K],662},FMath::Lerp(27.f,43.f,PortraitFocus[K]),
             FMath::Lerp(Pearl*C(.8f,.8f,.8f),Ivory,PortraitFocus[K]),.5f,60);
-    for(int32 K=0;K<Rules::HeroCount;K++){
-        const FIntPoint Pool=F.PoolOf(K);
-        B.Label(Pool.X<Pool.Y?FString::Printf(TEXT("骰池 %d / %d    通关第 %d 层再解锁"),Pool.X,Pool.Y,F.Depth[K]+1):
-            FString::Printf(TEXT("骰池 %d 种全开"),Pool.Y),{Middle[K],695},15,
-            F.Hero==K?Gold:Pearl.CopyWithNewOpacity(.6f),320);
-    }
     TArray<FString> Lines;
     FString(Rules::Story(F.Hero)).ParseIntoArrayLines(Lines);
     for(int32 I=0;I<Lines.Num();++I)

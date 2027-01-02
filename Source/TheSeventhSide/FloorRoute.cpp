@@ -1,4 +1,6 @@
 #include "FloorRoute.h"
+#include "StoryText.h"
+#include "StoryTales.h"
 #include "DiceDuel.h"
 #include "FloorGear.h"
 #include "FloorHeroes.h"
@@ -98,6 +100,30 @@ namespace DiceTable
                 return Kinds[I];
             }
         };
+    }
+
+    bool FFloorRoute::TaleEligible(int32 Kind,bool Own) const
+    {
+        if(Kind<=0 || Kind>=FFloorDie::Count || FFloorDie::OwnerOf(Kind)!=(Own?Hero:INDEX_NONE)) return false;
+        FRandomStream Probe=Loot;
+        return FloorRooms::FDeal(*this,Probe).Eligible(Kind);
+    }
+
+    bool FFloorRoute::TalePool(bool Own,bool Draw)
+    {
+        using namespace FloorRooms;
+        FDeal Deal(*this,Loot);
+        if(!Draw){
+            for(int32 K=1;K<FFloorDie::Count;++K)
+                if(FFloorDie::OwnerOf(K)==(Own?Hero:INDEX_NONE) && Deal.Eligible(K)) return true;
+            return false;
+        }
+        for(int32 I=0;I<3;++I){
+            const int32 K=Deal.Draw(Own?EPool::Personal:EPool::Common);
+            if(K==INDEX_NONE) break;
+            Offer(K);
+        }
+        return OfferCount()>0;
     }
 
     void FFloorRoute::StockShop()
@@ -250,7 +276,7 @@ namespace DiceTable
         return Faces.IsValidIndex(Index)?FloorRooms::Changed(Faces,Index,TCHAR(TEXT('0')+Pip)):FString();
     }
 
-    void FFloorRoute::Rehearse(ERoom Room)
+    void FFloorRoute::Rehearse(ERoom Room,int32 PageId)
     {
         if(!Map.IsValidIndex(Current)) return;
         const int32 Here=Current;
@@ -261,6 +287,8 @@ namespace DiceTable
         Trail.Pop();
         Destinations={Here};
         Enter(Here);
+        // Automation picks the page; the walk picks its own.
+        if(Room==ERoom::Tale && PageId>=0 && PageId<TaleCount) OpenTale(PageId);
     }
 
     bool FFloorRoute::AcceptsKind(int32 Kind) const
@@ -288,6 +316,7 @@ namespace DiceTable
         case ERoom::Cache: return TEXT("装备柜");
         case ERoom::Boss: return TEXT("首领");
         case ERoom::Shop: return TEXT("商店");
+        case ERoom::Tale: return TEXT("残页");
         case ERoom::Artisan: return TEXT("工匠");
         default: return TEXT("偶遇");
         }
@@ -338,6 +367,18 @@ namespace DiceTable
     {
         const ERoom Room=Map[Current].Type;
         if(Room==ERoom::Boss){NextLayer();return;}
+        if(Room==ERoom::Tale){
+            // A page is left once, after it has settled, and drops nothing of its own.
+            if(!bRoomPaid || TaleStep!=1 || Tale<0 || Tale>=TaleCount ||
+               !DiceTable::Tale(Tale).Choices.IsValidIndex(TalePick)) return;
+            const FString Receipt=TaleReceipt(Result);
+            RoomChoices.Reset();
+            RoomOptions.Reset();
+            Tale=TalePick=INDEX_NONE;
+            TaleStep=0;
+            ShowMap(Receipt);
+            return;
+        }
         if(!bRoomPaid && Room!=ERoom::Fight && Room!=ERoom::Elite && Room!=ERoom::Recycle && Room!=ERoom::Shop)
             DropGear(true,Room==ERoom::Cache);
         bRoomPaid=true;
@@ -380,11 +421,11 @@ namespace DiceTable
     {
         if(Route.Layer==1 && Route.Fights==1) return 24;
         // Ordinary zones, elite and boss. Shields replace part of the old HP.
-        static constexpr int32 Life[3][5]={{34,38,42,54,78},{60,68,76,98,138},{54,58,62,76,105}};
+        static constexpr int32 Life[3][5]={{34,38,42,54,78},{60,68,76,98,138},{47,51,55,66,105}};
         const int32 Own=Route.bOldCast?0:FRivalDie::LifeOf(Route.Rival(),Route.bOldRoads);
         // The first two layers ask for a hand that fits together. A run saved
         // before that finishes its layer on the old numbers.
-        static constexpr int32 Firm[2][5]={{52,64,75,94,158},{60,69,78,100,140}};
+        static constexpr int32 Firm[2][5]={{67,82,96,118,170},{60,69,78,100,140}};
         if(!Own && !Route.bOldRoads && Route.Layer<3)
             return Firm[Route.Layer-1][Route.Enemy==4?4:FFloorRoute::IsElite(Route.Enemy)?3:Route.Stage];
         return Own?Own:Life[Route.Layer-1][Route.Enemy==4?4:FFloorRoute::IsElite(Route.Enemy)?3:Route.Stage];
@@ -411,10 +452,13 @@ namespace DiceTable
         if(HP<=0){
             HP=0;
             bEnded=true;
-            Menu(TEXT("群星熄灭"),FString::Printf(TEXT("%s    %d 胜    %d 颗骰"),*EnemyName(),Wins,Bag.Num()));
+            Menu(TEXT("灰港醒来"),FString::Printf(TEXT("%s    %d 胜    %d 颗骰"),*EnemyName(),Wins,Bag.Num()));
             return;
         }
         ++Wins;
+        // One blank goes. The one a harder run starts with looks the same and stays.
+        if(BoonLeft>0 && !--BoonLeft && Boon==BoonBlank)
+            for(int32 I=Bag.Num()-1;I>=0;--I) if(Bag[I].bCursedLocked){Bag.RemoveAt(I);break;}
         Gold+=VictoryGold();
         const int32 Hurt=HP;
         if(Gear.Contains(FFloorGear::Tincture)) HP=FMath::Min(90,HP+3);
@@ -444,6 +488,7 @@ namespace DiceTable
     {
         ++Layer;
         bLegacyMap=bFewShops=bOldCast=bOldRoads=false;
+        bOldTales=false;
         BeginLayer(true);
     }
 
@@ -470,6 +515,46 @@ namespace DiceTable
         Add(TEXT("跳过"),EAction::Skip);
     }
 
+    void FFloorRoute::OpenTalk(ERoom Room)
+    {
+        Talking=0;
+        const auto* Talk=Story::RoomTalk(Room);
+        if(!Talk) return;
+        const int32 Bit=1<<int32(Room);
+        if(!(Talked&Bit)) Talking=1;
+        else if(Talk->Again.Zh) Talking=2;
+        Talked|=Bit;
+    }
+
+    FFloorRoute::ERoom FFloorRoute::TalkRoom() const
+    {
+        if(bCombat || bEnded || IsMap() || !Map.IsValidIndex(Current)) return ERoom::Unknown;
+        // The watchman is met after a fight, not through a door.
+        if(Title==TEXT("值夜人的礼物")) return ERoom::Fight;
+        const ERoom Room=Map[Current].Type;
+        return Room!=ERoom::Fight && Story::RoomTalk(Room)?Room:ERoom::Unknown;
+    }
+
+    TArray<const TCHAR*> FFloorRoute::TalkLines() const
+    {
+        TArray<const TCHAR*> Out;
+        const ERoom Room=TalkRoom();
+        const auto* Talk=Story::RoomTalk(Room);
+        if(!Talk || !Talking) return Out;
+        if(Talking==2){
+            if(Talk->Again.Zh) Out.Add(Story::Say(Talk->Again));
+            return Out;
+        }
+        auto Has=[this](EAction Action){return FindOption(Action)!=INDEX_NONE;};
+        for(int32 I=0;I<Talk->First.Num();++I){
+            if(Room==ERoom::Aid && I==2 && !(Has(EAction::Rest) && Has(EAction::Bandage))) continue;
+            if(Room==ERoom::Locker && I==2 && !Has(EAction::Open)) continue;
+            if(Room==ERoom::Rest && I==1 && !Has(EAction::Upgrade)) continue;
+            Out.Add(Story::Say(Talk->First[I]));
+        }
+        return Out;
+    }
+
     void FFloorRoute::Enter(int32 Id)
     {
         if(Current==INDEX_NONE ? Id!=Entrance : !Destinations.Contains(Id)) return;
@@ -486,8 +571,12 @@ namespace DiceTable
             BeginFight(Here.Rival);
             return;
         }
+        OpenTalk(Room);
         const bool bCanTune=Bag.ContainsByPredicate(FloorRooms::Untouched);
         switch(Room){
+        case ERoom::Tale:
+            OpenTale();
+            return;
         case ERoom::Shop:
             bShopRolled=false;
             StockShop();
@@ -569,9 +658,9 @@ namespace DiceTable
     {
         const bool Paid=InShop();
         Menu(Paid?TEXT("商店 · 移除"):TEXT("旧物回收箱"),
-             Bag.Num()<=MinBag?FString::Printf(TEXT("至少保留 %d 颗。"),MinBag):Paid?
+             Keepable()<=MinBag?FString::Printf(TEXT("至少保留 %d 颗。"),MinBag):Paid?
              FString::Printf(TEXT("移除 1 颗    %d 金币"),RemovalPrice()):FString(TEXT("移除 1 颗骰子。")));
-        if(Bag.Num()>MinBag) ListBag(EAction::Remove);
+        if(Keepable()>MinBag) ListBag(EAction::Remove);
         if(Paid) Add(TEXT("返回商店"),EAction::Back,2);
         else Add(TEXT("离开"),EAction::Skip);
     }
@@ -699,6 +788,7 @@ namespace DiceTable
             // Three shared dice, different in every run.
             FDeal Deal(*this,Loot);
             for(int32 I=0;I<3;++I) Offer(Deal.Draw(EPool::Common));
+            OpenTalk(ERoom::Fight);
         }else{
             Menu(EnemyName()+TEXT(" · 战利品"),TEXT(""));
             if(Wins==2){
@@ -738,6 +828,7 @@ namespace DiceTable
         const bool Prize=Map[Current].Type==ERoom::Elite && FindOption(EAction::Take)>=0;
         const int32 Price=OptionPrice(Index);
         if(Price>Gold) return;
+        Talking=0;
         switch(C.Action){
         case EAction::Advance: // Only in runs saved before bosses paid out everything at once.
             if(Layer>=3 || Enemy!=4 || EnemyHP || Fights!=Wins) return;
@@ -767,7 +858,7 @@ namespace DiceTable
             StockShop();
             break;
         case EAction::PayRemove:
-            if(InShop() && Bag.Num()>MinBag) Recycle();
+            if(InShop() && Keepable()>MinBag) Recycle();
             break;
         case EAction::Next:
             if(AtEntrance() && C.A==Entrance) BeginFight(Map[Entrance].Rival);
@@ -785,11 +876,13 @@ namespace DiceTable
             if(Prize) Workshop(EWork::Prize);
             else Leave(Bag.Last().Name()+TEXT("  +1"));
             break;
+        case EAction::Turn: TurnTale(C.A); break;
+        case EAction::Close: CloseTale(); break;
         case EAction::Skip:
             if(Prize){Workshop(EWork::Prize);break;}
             [[fallthrough]];
         case EAction::FinishTrial:
-            if(Map[Current].Type!=ERoom::Boss) SwapRoom();
+            if(Map[Current].Type!=ERoom::Boss && Map[Current].Type!=ERoom::Tale) SwapRoom();
             Leave(TEXT(""));
             break;
         case EAction::Bandage:
@@ -811,14 +904,14 @@ namespace DiceTable
             OfferRandom(false);
             break;
         case EAction::Remove:
-            if(Bag.Num()<=MinBag || Bag[C.A].bCursedLocked) return;
+            if(Keepable()<=MinBag || Bag[C.A].bCursedLocked) return;
             Menu(TEXT("确认回收"),Bag[C.A].Name());
             Add(InShop()?FString::Printf(TEXT("移除 1 颗    %d 金币"),RemovalPrice()):FString(TEXT("移除 1 颗")),
                 EAction::ConfirmRemove,C.A);
             Add(TEXT("重新选择"),EAction::Back,1);
             break;
         case EAction::ConfirmRemove:
-            if(Bag.Num()<=MinBag || Bag[C.A].bCursedLocked) return;
+            if(Keepable()<=MinBag || Bag[C.A].bCursedLocked) return;
             if(InShop()){
                 if(Gold<RemovalPrice()) return;
                 Gold-=RemovalPrice();

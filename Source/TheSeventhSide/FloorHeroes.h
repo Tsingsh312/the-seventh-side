@@ -10,15 +10,8 @@ namespace DiceTable
         static const TCHAR* Name(int32 Hero){
             return Hero==2?TEXT("留影巫"):Hero==1?TEXT("渡鸦船长"):TEXT("殉火祭司");
         }
-        static const TCHAR* Story(int32 Hero){
-            static const TCHAR* const Lines[]={
-                TEXT("提灯油槽漏过，焊补的锡块歪了一道。\n女儿那句问话他没接住，只记得那天风很大，火苗往回倒灌。"),
-                TEXT("船舱墙上钉着三封回信，笔迹越往后越嫩。\n她每次靠岸先查吃水线，再翻舱底那袋没拆封的旧衣裳。"),
-                TEXT("暗房夹子锈了，第七张片子挂在角落晾干。\n背面铅笔字很轻，像是怕吵醒谁。")
-            };
-            static_assert(UE_ARRAY_COUNT(Lines)==HeroCount);
-            return Lines[Hero];
-        }
+        // Two lines for the hero select page. The words live in StoryText.cpp.
+        static const TCHAR* Story(int32 Hero);
         static int32 Combo(const FHand& Hand)
         {
             switch(Hand.Most){
@@ -45,7 +38,7 @@ namespace DiceTable
             };
             static_assert(UE_ARRAY_COUNT(Table)==ComboCount);
             if(Row<0 || Row>=ComboCount) return {TEXT(""),0,0};
-            if(Hero==1 && Row==1) return {Table[Row].Name,4,0};
+            if(Hero==1 && (Row==1 || Row==2)) return {Table[Row].Name,8,Row==1?0:3};
             if(Hero==2 && Row==0) return {Table[Row].Name,8,0};
             if(Hero==2 && Row==2) return {Table[Row].Name,0,5};
             return Table[Row];

@@ -1,4 +1,5 @@
 #include "DiceText.h"
+#include "CombatIcons.h"
 
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
@@ -72,6 +73,7 @@ void FDiceText::Draw(const FString& Text, float X, float Y, float PixelHeight,
                      FLinearColor Color, float Align) const
 {
     const UFont* Font=GEngine ? UEngine::GetMediumFont() : nullptr;
+    Color.A*=DiceTable::HudOpacity;
     if(!Target || !Font || Text.IsEmpty() || PixelHeight<=0 || Color.A<=0) return;
     const float Dpi=Target->GetDPIScale();
     FDiceLabel Item(FVector2D::ZeroVector, FStringView(Text), DiceFont(*Font,PixelHeight,Dpi), Color);
@@ -93,6 +95,7 @@ float FDiceText::Width(const FString& Text, float PixelHeight) const
 void FDiceText::Display(const FString& Text,float X,float Y,float PixelHeight,FLinearColor Color,
                         float Align,int32 Tracking,bool Italic) const
 {
+    Color.A*=DiceTable::HudOpacity;
     if(!Target || Text.IsEmpty() || Color.A<=0) return;
     const float Dpi=Target->GetDPIScale();
     FDiceLabel Item(FVector2D::ZeroVector,FStringView(Text),DisplayFont(PixelHeight,Dpi,Tracking,Italic?EFace::Italic:EFace::Roman),Color);
@@ -104,12 +107,21 @@ void FDiceText::Display(const FString& Text,float X,float Y,float PixelHeight,FL
 void FDiceText::Title(const FString& Text,float X,float Y,float PixelHeight,FLinearColor Color,
                       float Align,int32 Tracking) const
 {
+    Color.A*=DiceTable::HudOpacity;
     if(!Target || Text.IsEmpty() || Color.A<=0) return;
     const float Dpi=Target->GetDPIScale();
     FDiceLabel Item(FVector2D::ZeroVector,FStringView(Text),DisplayFont(PixelHeight,Dpi,Tracking,EFace::Chinese),Color);
     const FVector2D Size=Item.GetTextSize(Dpi);
     Item.Position=FVector2D(FMath::RoundToDouble(X-Align*Size.X),FMath::RoundToDouble(Y-.5*Size.Y))/Dpi;
     Target->DrawItem(Item);
+}
+
+float FDiceText::TitleWidth(const FString& Text,float PixelHeight) const
+{
+    if(!Target || Text.IsEmpty()) return 0;
+    const float Dpi=Target->GetDPIScale();
+    const FDiceLabel Item(FVector2D::ZeroVector,FStringView(Text),DisplayFont(PixelHeight,Dpi,0,EFace::Chinese),FLinearColor::White);
+    return Item.GetTextSize(Dpi).X;
 }
 
 float FDiceText::DisplayWidth(const FString& Text,float PixelHeight,int32 Tracking,bool Italic) const

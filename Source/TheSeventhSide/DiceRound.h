@@ -60,7 +60,7 @@ namespace DiceTable
         const TCHAR* Goal() const
         {
             switch(Stage){
-            case 1:return TEXT("至少三颗同点");
+            case 1:return TEXT("至少三条");
             case 2:return TEXT("合计达到 22 点");
             case 3:return TEXT("葫芦、四条或五条");
             default:return TEXT("自由试掷");

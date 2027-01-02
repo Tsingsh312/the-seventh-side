@@ -144,6 +144,7 @@ namespace Ink
         }
     }
     void Draw(UCanvas* C,int32 Id,float X,float Y,float Size,FLinearColor Color,float Angle){
+        Color.A*=HudOpacity;
         if(Color.A<=.001f || Size<.5f) return;
         C->K2_DrawTexture(CombatIcons(),{X-Size*.5f,Y-Size*.5f},{Size,Size},
             {double(Id%Cols)/Cols,double(Id/Cols)/Rows},{1./Cols,1./Rows},Color,BLEND_Translucent,Angle);
@@ -176,6 +177,7 @@ void FaceIcon(UCanvas* C,int32 Value,float X,float Y,float Size,FLinearColor Tin
 }
 void SoftRect(UCanvas* Canvas,FVector2D Center,float Width,float Height,float Radius,FLinearColor Color){
     using namespace Ink;
+    Color.A*=HudOpacity;
     if(!Canvas || Width<=0 || Height<=0 || Color.A<=0) return;
     const FVector2D Half(Width*.5,Height*.5);
     const float R=FMath::Min(Radius,.5f*FMath::Min(Width,Height));

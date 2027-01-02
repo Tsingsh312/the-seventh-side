@@ -110,7 +110,9 @@ void BuildSunBeast(FSet& S,int32)
                 Root+P(-7,3*Bend,-Sign*(9+Reach*.69)),Root+P(-6,7*Bend,-Sign*(8+Reach))},J==11?7.:5.2,.35,18);
         }
     }
+    S.Moving(TEXT("Rind"),P(178,21,51),P(0,1,0));
     SunRind(S);
+    S.Still();
     S.On(TEXT("SetSootStone"));
     for(int32 I=0;I<21;++I){
         S.Box(P(174+S.R.FRandRange(-28,26),-104+I*10,-30),P(39,27,S.R.FRandRange(51,82)),
@@ -118,6 +120,7 @@ void BuildSunBeast(FSet& S,int32)
     }
     // Ash lifted by the draught.
     S.Swing(P(166,-39,0),P(1,0,0),3.8f,8.2f);
+    S.Parts.Last().Name=TEXT("Ash");
     for(int32 I=0;I<46;++I){
         const double Fleck=S.R.FRandRange(.16f,.62f);
         S.On(I%9?TEXT("SetAsh"):TEXT("SetWarmGlow")).Box(P(S.R.FRandRange(90,148),S.R.FRandRange(-96,65),S.R.FRandRange(12,88)),
@@ -140,8 +143,10 @@ static void TwinBalance(FSet& S,bool bTall)
     S.On(TEXT("SetBronze")).Disk(P(0,0,Foot+5),25,2,32);
     S.Disk(P(0,0,90),11.6,3,32);
     const FRotator Lean(0,0,-10);
+    if(bTall) S.Moving(TEXT("Arm"),S.Pose.TransformPosition(P(-7,0,110)),P(1,0,0));
     S.On(TEXT("SetBronze")).Box(P(-7,0,110),P(8,222,8),Lean,1.3);
     S.On(TEXT("SetRust")).Box(P(-11,0,110),P(1,219,3),Lean);
+    if(bTall) S.Still();
     const FRotator Front(90,0,0);
     S.On(TEXT("SetRust")).Gear(P(-11,0,110),14,18,2.4,4,Front);
     S.On(TEXT("SetBronze")).Disk(P(-15,0,110),10,3,36,Front);
@@ -149,6 +154,7 @@ static void TwinBalance(FSet& S,bool bTall)
     for(double Side:{-1.,1.}){
         const P Hook=P(-7,0,110)+Lean.RotateVector(P(0,Side*105,0));
         const P Bowl=Hook-P(0,0,79);
+        if(bTall) S.Moving(TEXT("Pan"),S.Pose.TransformPosition(Hook),P(1,0,0));
         S.On(TEXT("SetRust")).Ball(Hook,P(6,6,6),FRotator::ZeroRotator,16);
         S.On(TEXT("SetBronze")).Tube(TArray<P>{Hook,Hook+P(0,2,-7),Hook+P(0,0,-12),Hook+P(0,-4,-9)},1.3);
         for(int32 I=0;I<3;++I){
@@ -166,6 +172,7 @@ static void TwinBalance(FSet& S,bool bTall)
             const P Rock=Bowl+P(Rad*FMath::Cos(A),Rad*FMath::Sin(A),J<10?13.:J<17?23.:32.);
             S.On(J%3==0?TEXT("SetSlate"):TEXT("SetSootStone")).Ball(Rock,P(Size,Size*1.24,Size*.84),FRotator(19,J*61,J*33),9);
         }
+        if(bTall) S.Still();
     }
 }
 

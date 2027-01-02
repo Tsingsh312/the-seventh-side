@@ -10,9 +10,12 @@ namespace DiceTable
         Reachable.Reset();
         Current=INDEX_NONE;
         FRandomStream Layout(Seed);
+        TArray<int32> Unseen;
         if(bOldRoads) OldRoads(Layout);
-        else LayRoads(Layout);
+        else LayRoads(Layout,Unseen);
         CastRooms(Layout);
+        // Last, so every earlier draw falls where it always did.
+        if(!bOldTales) PlaceTales(Unseen);
     }
 
     // The map every run had before the roads were drawn afresh. A run already
@@ -223,7 +226,7 @@ namespace DiceTable
     FFloorRoute::ERoom FFloorRoute::VisibleRoom(int32 Id) const
     {
         const auto Type=Map[Id].Type;
-        const bool Hidden=(Type>=ERoom::Aid && Type<=ERoom::Clock) || Type==ERoom::Artisan;
+        const bool Hidden=(Type>=ERoom::Aid && Type<=ERoom::Clock) || Type==ERoom::Artisan || Type==ERoom::Tale;
         return Hidden && !Trail.Contains(Id) ? ERoom::Unknown : Type;
     }
 }

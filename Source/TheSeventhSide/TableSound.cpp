@@ -474,12 +474,14 @@ EWeight WeightOf(int32 Hit,int32 MaxHP,int32 Left)
 
 bool FPreferences::Read(const FString& Line)
 {
-    if(Line.Len()!=3 && Line.Len()!=6) return false;
+    if(Line.Len()!=3 && Line.Len()!=6 && Line.Len()!=7 && (Line.Len()!=8 || Line[7]!='1')) return false;
     for(TCHAR C:Line) if(C<'0' || C>'0'+Full) return false;
     bSound=Line[0]!='0';
     bTrails=Line[1]!='0';
     bExamples=Line[2]!='0';
-    if(Line.Len()==6){
+    Music=Line.Len()>=7?Line[6]-'0':Full;
+    bEnglish=Line.Len()==8;
+    if(Line.Len()>=6){
         Volume=FMath::Max(1,Line[3]-'0');
         Ambience=Line[4]-'0';
         bShake=Line[5]!='0';
@@ -488,7 +490,7 @@ bool FPreferences::Read(const FString& Line)
 }
 FString FPreferences::Print() const
 {
-    return FString::Printf(TEXT("%d%d%d%d%d%d"),int(bSound),int(bTrails),int(bExamples),Volume,Ambience,int(bShake));
+    return FString::Printf(TEXT("%d%d%d%d%d%d%d"),int(bSound),int(bTrails),int(bExamples),Volume,Ambience,int(bShake),Music)+(bEnglish?TEXT("1"):TEXT(""));
 }
 float FPreferences::Gain(int32 Level)
 {

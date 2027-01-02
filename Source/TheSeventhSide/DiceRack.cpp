@@ -107,6 +107,7 @@ void AAfterHoursMode::ShowFaces(int32 Key,int32 Slot,const FString& Before,TCons
 void AAfterHoursMode::StowRack()
 {
     for(auto& T:Turns) T.bOn=false;
+    Tosses.Reset();
     FaceShow=FFaceShow{};
     auto Hide=[](const TArray<TObjectPtr<UProceduralMeshComponent>>& Rack){
         for(const auto& Die:Rack){

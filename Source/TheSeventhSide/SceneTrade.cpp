@@ -29,6 +29,10 @@ static void TaxFrame(FSet& S,const FTransform& Mount,double Unit)
         for(int32 Slot=0;Slot<5;++Slot){
             const double Y=Slot==0?(Wire%3?-3.22:-1.88):-.57+(Slot-1)*.89+(Slot>Count?1.08:0.);
             const P At=P(X,Y,0)*Unit;
+            const bool Button=Wire==0 && Slot==4;
+            const bool Slide=Wire!=0 && Slot>Count && Slot>0;
+            if(Unit>1 && (Button || Slide))
+                S.Moving(Button?TEXT("Button"):TEXT("Beads"),Mount.TransformPosition(At),P(0,1,0));
             if(Wire==0){
                 S.On(TEXT("SetBone")).Disk(At+P(0,0,.09)*Unit,.43*Unit,.18*Unit,16);
                 for(double Stitch:{-.18,.18}){
@@ -39,6 +43,7 @@ static void TaxFrame(FSet& S,const FTransform& Mount,double Unit)
             }else{
                 S.On((Wire+Slot)%7?TEXT("SetRedLacquer"):TEXT("SetEbony")).Lathe(At,Profile,12,FRotator(0,0,90));
             }
+            if(Unit>1 && (Button || Slide)) S.Still();
         }
     }
     S.Pose=FTransform::Identity;
@@ -56,8 +61,12 @@ void BuildTax(FSet& S,int32)
     for(int32 Stack=0;Stack<3;++Stack){
         const P Foot(-4.2-3.2*Stack,Stack==1?26.3:24.1,-1);
         S.On(Stack==1?TEXT("SetCopper"):TEXT("SetBronze"));
-        for(int32 Penny=0;Penny<9-Stack*3;++Penny)
+        for(int32 Penny=0;Penny<9-Stack*3;++Penny){
+            const bool Top=Stack==0 && Penny==8;
+            if(Top) S.Moving(TEXT("Penny"),Foot+P(.08*FMath::Sin(Penny*2.),.06*Penny,.19*Penny),P(0,1,0));
             S.Coin(Foot+P(.08*FMath::Sin(Penny*2.),.06*Penny,.19*Penny),1.28,13*Penny);
+            if(Top) S.Still();
+        }
     }
     // Turned stamp and a crimped seal on the loose end of the cord.
     const P2 Stamp[]={{0,0},{1.35,0},{1.35,.55},{.68,.85},{.48,1.35},{.59,2.8},{1.13,3.62},{1.16,4.3},{.89,4.8},{0,4.95}};
@@ -97,6 +106,7 @@ void BuildTax(FSet& S,int32)
         S.On(TEXT("SetBronze")).Tube(TArray<P>{Peg+P(45,0,4),Peg,Peg+P(-2,0,-4),Peg+P(-6,0,-4),Peg+P(-7,0,0)},.94);
         if(Hook==1) continue;
         if(Hook==2) S.Swing(Peg,P(1,0,0),2.4f,6.7f);
+        if(Hook==2) S.Parts.Last().Name=TEXT("Purse");
         const P Sack=Peg+P(-4,0,-36-Hook*4);
         S.On(TEXT("SetRope")).Tube(TArray<P>{Sack+P(0,-3,20),Peg+P(-4,0,-3),Sack+P(0,3,20)},.74);
         S.On(Hook?TEXT("SetOchre"):TEXT("SetCrimson")).Lathe(Sack,Purse,19);
@@ -217,15 +227,17 @@ void BuildScribe(FSet& S,int32)
         TArray<P> Cord;
         for(int32 Knot=-12;Knot<=12;++Knot) Cord.Add(P(X,Knot*15,Top-12+Knot*Knot*.09));
         S.On(TEXT("SetRope")).Tube(Cord,.51);
-        S.Swing(P(X,0,Top-10),P(0,1,0),Row?3.2f:5.f,6.2f+float(Row),.35f*float(Row));
         for(int32 Index=-5;Index<=5;++Index){
             if(!Row && (Index==-1 || Index==3)) continue;
             const double Y=Index*30.+Row*11,Z=Top-12+.0004*Y*Y;
             const double DropLength=31+4*(Index%3);
+            S.Swing(P(X,Y,Top-10),P(0,1,0),Row?3.2f:5.f,6.2f+float(Row),.35f*float(Row));
+            S.Parts.Last().Name=!Row && !Index?TEXT("LoosePage"):TEXT("Sheet");
             S.On(Index%3?TEXT("SetPaper"):TEXT("SetBlankPaper"));
             S.Sheet(P(X,Y,Z-DropLength*.5),DropLength,24,[](double U,double V){
                 return (.5-U)*(1.8*FMath::Sin(V*9.)+.95*FMath::Cos(U*7.));
             },FRotator(90,0,0),12);
+            S.Still();
             for(double Peg:{-8.,8.}) S.On(TEXT("SetPine")).Box(P(X-.6,Y+Peg,Z),P(2,1.6,7),FRotator(-9,0,4));
         }
         S.Still();
@@ -247,6 +259,7 @@ static void BorrowedGlass(FSet& S,P Base,double Height,double Width,double Grain
 {
     S.Pose=FTransform(Base);
     const double Mid=Height*.5;
+    if(Base.Y==0) S.Moving(TEXT("Glass"),Base+P(0,0,Mid),P(1,0,0));
     const P2 Rim[]={{0,0},{Width,0},{Width,2},{Width*.91,3},{Width*.88,5},{0,5}};
     for(double Level:{0.,Height}){
         const FRotator Flip(Level>0?180.:0.,0,0);
@@ -277,6 +290,7 @@ static void BorrowedGlass(FSet& S,P Base,double Height,double Width,double Grain
     S.On(TEXT("SetGilt")).Disk(P(0,0,Mid-1),Width*.115,2,18);
     S.Pose=FTransform::Identity;
     S.Swing(Base+P(0,0,Mid),P(1,0,0),2.1f,4.2f,.13f);
+    S.Parts.Last().Name=TEXT("Grain");
     S.On(TEXT("SetSand"));
     for(int32 Index=0;Index<12;++Index)
         S.Ball(Base+P(.57*FMath::Sin(Index*2.),.8*FMath::Cos(Index*4.),Mid-Fill*(Index+1)*.042),

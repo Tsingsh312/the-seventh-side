@@ -20,6 +20,7 @@ public:
     // characters used in this source folder.
     void Title(const FString& Text,float X,float Y,float PixelHeight,FLinearColor Color,
                float Align=0.f,int32 Tracking=0) const;
+    float TitleWidth(const FString& Text,float PixelHeight) const;
 
 private:
     FCanvas* Target;

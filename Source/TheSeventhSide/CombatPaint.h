@@ -4,6 +4,7 @@
 #include "DiceRound.h"
 #include "DiceText.h"
 #include "Engine/Canvas.h"
+#include "Engine/Texture2D.h"
 
 namespace DiceTable
 {
@@ -49,6 +50,7 @@ namespace DiceTable
             }
         }
         void Box(Vec At,float W,float H,Col Tint) const {
+            Tint.A*=HudOpacity;
             if(W<=0 || H<=0 || Tint.A<=0) return;
             C->K2_DrawTexture(nullptr,Pt(At-Vec(W,H)*.5),Vec(W,H)*L.S,Vec::ZeroVector,Vec(1,1),Tint);
         }
@@ -56,6 +58,7 @@ namespace DiceTable
             SoftRect(C,Pt(At),Width*L.S,Height*L.S,Radius*L.S,Tint);
         }
         void Line(Vec A,Vec B,Col Tint,float W=2) const {
+            Tint.A*=HudOpacity;
             C->K2_DrawLine(Pt(A),Pt(B),FMath::Max(.9f,W*L.S),Tint);
         }
         void Label(FString Text,Vec At,float Size,Col Tint,float Max=200,float Align=.5f) {
@@ -106,27 +109,109 @@ namespace DiceTable
             Label(Text.Left(Cut),At-Gap,Fit,Tint,Max,Align);
             Label(Text.Mid(Cut),At+Gap,Fit,Tint,Max,Align);
         }
-        // One flat plate behind a name. Its colour is the rarity, nothing else
-        // says so. Used where dice are weighed up, never during a fight.
-        struct FPlate { Col Fill,Rim,Name; };
+        // A name wears its rarity: one hue, a mark on both sides, a line
+        // under it. Used where dice are weighed up, never during a fight.
+        struct FPlate { Col Hue; int32 Sides; };
         static const FPlate& PlateOf(int32 N){
             static const FPlate Plates[]={
-                {{.045f,.047f,.043f},{.17f,.165f,.14f},{1,.93f,.765f}},
-                {{.012f,.090f,.30f},{.055f,.24f,.62f},{.93f,.97f,1}},
-                {{.115f,.030f,.29f},{.31f,.11f,.62f},{.98f,.94f,1}},
-                {{.70f,.33f,.045f},{.95f,.56f,.16f},{.045f,.016f,.002f}}};
+                {Col::FromSRGBColor(FColor(0xff,0xf7,0xe2)),3},
+                {Col::FromSRGBColor(FColor(0x89,0xcb,0xff)),4},
+                {Col::FromSRGBColor(FColor(0xda,0xa6,0xff)),5},
+                {Col::FromSRGBColor(FColor(0xff,0xc4,0x45)),6}};
             return Plates[FMath::Clamp(N,0,3)];
+        }
+        // Triangle, die face of one, five-point star, six-point star. Baked at
+        // the exact pixel height so the small ones keep their points.
+        static UTexture2D* RarityMark(int32 Sides,float High){
+            static TMap<int32,TWeakObjectPtr<UTexture2D>> Baked;
+            const int32 Quarter=FMath::Max(4,FMath::RoundToInt(High*4));
+            auto& Cached=Baked.FindOrAdd(Quarter*8+Sides);
+            if(auto* Found=Cached.Get()) return Found;
+            const float H=Quarter*.25f,S=H*.92f;
+            const int32 Side=FMath::CeilToInt(H*1.4f)+2;
+            TArray<Vec,TInlineAllocator<12>> Shape;
+            if(Sides!=4){
+                const bool Star=Sides>4;
+                const int32 Points=Star?2*Sides:Sides;
+                const float Outer=Star?S*.68f:
+                    S*.91f*FMath::Sqrt(1.f/(Sides*.5f*FMath::Sin(2.f*UE_PI/Sides)));
+                const float Inner=Star?Outer*(Sides==5?.42f:.56f):Outer;
+                double Top=0,Bottom=0;
+                for(int32 K=0;K<Points;++K){
+                    const double Angle=2.*UE_DOUBLE_PI*K/Points, R=K%2 && Star?Inner:Outer;
+                    const Vec Q(R*FMath::Sin(Angle),-R*FMath::Cos(Angle));
+                    Shape.Add(Q);Top=FMath::Min(Top,Q.Y);Bottom=FMath::Max(Bottom,Q.Y);
+                }
+                for(auto& Q:Shape) Q.Y-=(Top+Bottom)*.5;
+            }
+            auto Inside=[&](double X,double Y){
+                if(Sides==4){
+                    const double Half=S*.5,R=S*.22,Hole=S*.17;
+                    const double DX=FMath::Max(0.,FMath::Abs(X)-(Half-R)),DY=FMath::Max(0.,FMath::Abs(Y)-(Half-R));
+                    return FMath::Abs(X)<=Half && FMath::Abs(Y)<=Half && DX*DX+DY*DY<=R*R && X*X+Y*Y>Hole*Hole;
+                }
+                bool Filled=false;
+                Vec Last=Shape.Last();
+                for(const Vec& Q:Shape){
+                    if((Y>Q.Y)!=(Y>Last.Y) && X<Q.X+(Y-Q.Y)*(Last.X-Q.X)/(Last.Y-Q.Y)) Filled=!Filled;
+                    Last=Q;
+                }
+                return Filled;
+            };
+            TArray64<uint8> Data;
+            Data.Init(255,int64(Side)*Side*4);
+            for(int32 Y=0;Y<Side;++Y) for(int32 X=0;X<Side;++X){
+                int32 Hits=0;
+                for(int32 J=0;J<4;++J) for(int32 K=0;K<4;++K)
+                    Hits+=Inside(X+(J+.5)/4.-Side*.5,Y+(K+.5)/4.-Side*.5);
+                Data[(int64(Y)*Side+X)*4+3]=uint8(Hits*255/16);
+            }
+            auto* Made=UTexture2D::CreateTransient(Side,Side,PF_B8G8R8A8,NAME_None,Data);
+            Made->Filter=TF_Bilinear;
+            Made->AddressX=Made->AddressY=TA_Clamp;
+            Made->UpdateResource();
+            Cached=Made;
+            return Made;
         }
         static Col Faded(Col Tint,float Alpha){Tint.A*=Alpha;return Tint;}
         void DieName(const FString& Name,int32 N,Vec At,float Size,float Max,float Alpha=1.f) {
-            if(Alpha<=0.f) return;
+            if(Alpha<=0.f || Name.IsEmpty()) return;
             const auto& Look=PlateOf(N);
-            const float Pad=Size*1.1f, Span=float(Pen.Width(Name,Size*L.S)/L.S)+Pad;
+            auto High=[](float S){return FMath::Max(S*.42f,9.5f*FMath::Min(1.f,S/15.f));};
+            auto Wide=[&](float S){return float(Pen.Width(Name,S*L.S)/L.S);};
+            const float Span=Wide(Size)+2*(High(Size)*1.1f+Size*.36f);
             Size*=FMath::Min(1.f,Max/FMath::Max(1.f,Span));
-            const float Wide=FMath::Min(Max,Span), High=Size*1.42f;
-            Bar(At,Wide+2.4f,High+2.4f,Faded(Look.Rim,Alpha),Size*.24f);
-            Bar(At,Wide,High,Faded(Look.Fill,Alpha),Size*.2f);
-            Label(Name,At,Size,Faded(Look.Name,Alpha),Wide-Size*.5f);
+            // Everything below is in whole viewport pixels.
+            const float Px=Size*L.S, Width=Pen.Width(Name,Px);
+            const Vec Centre=Pt(At);
+            const double Reach=Width*.5+(Size*.36f+High(Size)*.55f)*L.S;
+            UTexture2D* Badge=RarityMark(Look.Sides,High(Size)*L.S);
+            const double Tile=Badge->GetSizeX();
+            const Vec Rule(FMath::RoundToDouble(Centre.X-Width*.5),FMath::RoundToDouble(Centre.Y+Size*.66f*L.S));
+            const Vec RuleSize(FMath::RoundToDouble(Width),
+                FMath::Max(1.,FMath::RoundToDouble(FMath::Max(1.2f,Size*.07f)*L.S)));
+            auto Paint=[&](Vec Shift,Col Tint){
+                Pen.Draw(Name,Centre.X+Shift.X,Centre.Y+Shift.Y,Px,Tint);
+                for(const double Way:{-1.,1.}){
+                    const Vec Corner(FMath::RoundToDouble(Centre.X+Way*Reach-Tile*.5+Shift.X),
+                                     FMath::RoundToDouble(Centre.Y-Tile*.5+Shift.Y));
+                    C->K2_DrawTexture(Badge,Corner,{Tile,Tile},{0,0},{1,1},Tint);
+                }
+                C->K2_DrawTexture(nullptr,Rule+Vec(FMath::RoundToDouble(Shift.X),FMath::RoundToDouble(Shift.Y)),
+                                  RuleSize,{0,0},{1,1},Tint);
+            };
+            // No plate and no outline: a soft dark spread, then a contact shadow.
+            const double Near=FMath::Max(1.f,FMath::Max(1.6f,Size*.07f)*L.S);
+            const double Far=FMath::Max(2.f,FMath::Max(4.f,Size*.2f)*L.S*.7f);
+            const Col Dark(.001f,.002f,.003f,Alpha);
+            for(int32 K=0;K<8;++K){
+                const double A=K*UE_DOUBLE_PI/4.;
+                const Vec Way(FMath::Cos(A),FMath::Sin(A));
+                Paint(Way*Far,Faded(Dark,.11f));
+                Paint(Way*Near,Faded(Dark,.24f));
+            }
+            Paint({0,FMath::Max(1.f,L.S)},Faded(Dark,.9f));
+            Paint({0,0},Faded(Look.Hue,Alpha));
         }
         void Number(int32 N,Vec P,float Size,Col Tint) {Label(FString::FromInt(N),P,Size,Tint);}
         void Ring(Vec At,float Radius,float Fraction,Col Tint,float Width=2) const {

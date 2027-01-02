@@ -1,5 +1,6 @@
 #include "AfterHoursMode.h"
 #include "TableSound.h"
+#include "Misc/App.h"
 #include "DiceGeometry.h"
 #include "FloorGear.h"
 #include "Camera/CameraActor.h"
@@ -52,7 +53,7 @@ void AAfterHoursMode::Knock(const UPrimitiveComponent* Die,bool Felt,float Gain)
 void AAfterHoursMode::SoundCue(const FProcCue& Cue)
 {
     const int32 Step=FMath::Min(ClimbStep++,Sound::Steps-1);
-    const float Gain=.075f+.006f*Step;
+    const float Gain=Sound::ClimbGain(Step);
     const bool Edit=!Cue.After.IsEmpty();
     if(Cue.Gear>=0){
         if(Cue.Gear==FFloorGear::Debt) PlayClip(Sound::Stamp,.20f);
@@ -125,10 +126,77 @@ void AAfterHoursMode::TickJolt(float Dt)
     Cam->GetCameraComponent()->SetRelativeLocation(Offset);
 }
 
+void AAfterHoursMode::MusicBeat(Sound::EBeat Beat)
+{
+    if(!bFloor || !GetWorld()->AllowAudioPlayback()) return;
+    if(!MusicStream) MusicStream=MakeShared<Sound::FMusicStream,ESPMode::ThreadSafe>();
+    MusicStream->Accent(Beat);
+    UE_LOG(LogTemp,Display,TEXT("MUSIC: beat=%d"),int32(Beat));
+}
+
+void AAfterHoursMode::StopMusicBeat()
+{
+    if(MusicStream) MusicStream->CancelAccent();
+}
+
+void AAfterHoursMode::TickMusic()
+{
+    if(!bFloor || !GetWorld()->AllowAudioPlayback()){
+        if(IsValid(MusicVoice)) MusicVoice->SetPaused(true);
+        return;
+    }
+    if(!MusicStream) MusicStream=MakeShared<Sound::FMusicStream,ESPMode::ThreadSafe>();
+    const auto& R=Floor.Route;
+    const auto TargetMix=Sound::MusicScene(R.Layer,Floor.bSelecting,R.bCombat && !R.bEnded,
+        R.Enemy==FFloorRoute::BossClass,R.EnemyHP,R.MaxEnemyHP);
+    const bool Chain=TargetMix.bCombat && (Floor.Cue()!=nullptr ||
+        (Floor.CueIndex==INDEX_NONE && !Floor.Queue.IsEmpty()));
+    MusicStream->Update(TargetMix,Loudness()*Sound::FPreferences::Gain(Music),Chain);
+
+    const bool Hold=Floor.bPaused || (!bFloorCheck && !FApp::HasFocus());
+    if(Hold){
+        if(IsValid(MusicVoice)) MusicVoice->SetPaused(true);
+        return;
+    }
+    if(!MusicWave){
+        MusicWave=NewObject<USoundWaveProcedural>(this);
+        MusicWave->SetSampleRate(Sound::MusicRate);
+        MusicWave->NumChannels=2;
+        MusicWave->Duration=INDEFINITELY_LOOPING_DURATION;
+        MusicWave->VirtualizationMode=EVirtualizationMode::PlayWhenSilent;
+        MusicWave->OnSoundWaveProceduralUnderflow.BindLambda(
+            [Stream=MusicStream,Buffer=TArray<int16>()](USoundWaveProcedural* Wave,int32 Samples) mutable {
+                Stream->Fill(Buffer,(Samples+1)/2);
+                Wave->QueueAudio(reinterpret_cast<const uint8*>(Buffer.GetData()),Buffer.Num()*sizeof(int16));
+            });
+    }
+    if(!IsValid(MusicVoice)){
+        MusicVoice=UGameplayStatics::CreateSound2D(this,MusicWave,1.f,1.f,0.f,nullptr,false,false);
+        if(!MusicVoice) return;
+    }
+    MusicVoice->SetPaused(false);
+    if(!MusicVoice->IsPlaying()){
+        MusicVoice->Play();
+        UE_LOG(LogTemp,Display,TEXT("MUSIC: play voice=%s"),*MusicVoice->GetName());
+    }
+}
+
+void AAfterHoursMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    if(IsValid(MusicVoice)){
+        MusicVoice->Stop();
+        MusicVoice->DestroyComponent();
+    }
+    MusicVoice=nullptr;
+    MusicWave=nullptr;
+    MusicStream.Reset();
+    Super::EndPlay(EndPlayReason);
+}
+
 void AAfterHoursMode::TickBed()
 {
     if(!GetWorld()->AllowAudioPlayback()) return;
-    const float Gain=bFloor && !bQuiet?.12f*Sound::FPreferences::Gain(Volume)*Sound::FPreferences::Gain(Ambience):0.f;
+    const float Gain=bFloor && !bQuiet?Sound::BedMix*Sound::FPreferences::Gain(Volume)*Sound::FPreferences::Gain(Ambience):0.f;
     const int32 Layer=Floor.bSelecting?1:FMath::Clamp(Floor.Route.Layer,1,3);
     auto Leave=[&](float Seconds){
         if(BedVoice) BedVoice->FadeOut(Seconds,0);

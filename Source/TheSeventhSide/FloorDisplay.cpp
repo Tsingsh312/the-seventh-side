@@ -167,13 +167,30 @@ int32 AAfterHoursMode::DisplayUnderPointer() const
     return INDEX_NONE;
 }
 
+// Slots are filled in order, so a new one is always the next.
+UProceduralMeshComponent* AAfterHoursMode::DisplayDie(int32 I)
+{
+    if(DisplayDice.Num()<=I){
+        auto* A=GetWorld()->SpawnActor<AActor>();
+        UProceduralMeshComponent* Mesh=NewObject<UProceduralMeshComponent>(A);
+        A->SetRootComponent(Mesh);
+        Mesh->SetMobility(EComponentMobility::Movable);
+        Mesh->SetCanEverAffectNavigation(false);
+        Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Mesh->RegisterComponent();
+        Model(Mesh);
+        DisplayDice.Add(Mesh);
+    }
+    return DisplayDice[I].Get();
+}
+
 void AAfterHoursMode::UpdateDisplay(APlayerController* PC,float Dt)
 {
     auto& V=Floor.View;
     auto& Atlas=Floor.Atlas;
     const bool Browse=Floor.bSelecting && Floor.Menu==FFloorPlay::EMenu::Atlas;
     const bool Inspect=V.Slot>=0;
-    const EDesk Screen=Browse || Inspect || bHelp?EDesk::None:Floor.Screen();
+    const EDesk Screen=Browse || Inspect || bHelp || Floor.TalkDrop>=0?EDesk::None:Floor.Screen();
     const bool Magnet=Screen==EDesk::Carve || Screen==EDesk::Swap;
     const int32 Count=Browse?Atlas.PerPage+1:Inspect?1:Screen==EDesk::None?0:Floor.StageCount();
     // A release runs back to the physical body. Keep this pose outside
@@ -262,18 +279,7 @@ void AAfterHoursMode::UpdateDisplay(APlayerController* PC,float Dt)
             if(DisplayDice.IsValidIndex(I)) DisplayDice[I]->SetHiddenInGame(true);
             continue;
         }
-        if(DisplayDice.Num()<=I){
-            auto* A=GetWorld()->SpawnActor<AActor>();
-            UProceduralMeshComponent* Mesh=NewObject<UProceduralMeshComponent>(A);
-            A->SetRootComponent(Mesh);
-            Mesh->SetMobility(EComponentMobility::Movable);
-            Mesh->SetCanEverAffectNavigation(false);
-            Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-            Mesh->RegisterComponent();
-            Model(Mesh);
-            DisplayDice.Add(Mesh);
-        }
-        auto* Mesh=DisplayDice[I].Get();
+        auto* Mesh=DisplayDie(I);
         if(I<2){
             Returning[I].BagIndex=INDEX_NONE;
             HeldDisplay[I]=Magnet?(I?Floor.Route.Partner():Floor.Route.Subject()):

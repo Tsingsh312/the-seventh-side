@@ -7,13 +7,22 @@
 #include "FloorPlay.h"
 #include "SceneKey.h"
 #include "CombatGauge.h"
+#include "TableMusic.h"
+#include "StoryText.h"
+#include "RivalSeat.h"
+#include "ThrowPose.h"
+#include "OpeningStage.h"
 #include "AfterHoursMode.generated.h"
 
 class ACameraActor;
+// True only for check runs that ask to see the rival in its old light.
+bool ShownBright();
 class UProceduralMeshComponent;
 class UAudioComponent;
 class USoundWaveProcedural;
 namespace DiceTable { struct FSet; }
+struct FHandShow;
+namespace DiceTable {struct FHandPose;}
 
 UCLASS()
 class THESEVENTHSIDE_API AAfterHoursMode : public AGameModeBase
@@ -23,6 +32,9 @@ public:
     AAfterHoursMode();
     virtual void BeginPlay() override;
     virtual void Tick(float Dt) override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+    void MusicBeat(DiceTable::Sound::EBeat Beat);
+    void StopMusicBeat();
 private:
     DiceTable::FTrial Trial;
     FString Status;
@@ -32,6 +44,7 @@ private:
     int32 Attempts=0;
     float Power=0; bool bHide=false;
     friend class AAfterHoursHUD;
+    friend struct FRackProbe; // TableRackTests.cpp
     UPROPERTY() TObjectPtr<ACameraActor> Cam;
     UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Dice;
     UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> OtherDice;
@@ -147,7 +160,25 @@ private:
     int32 Pick(APlayerController* PC,FVector2D Cursor,bool bForHover=false) const;
     void Press(APlayerController* PC,FVector2D Cursor);
     void Gather(FVector2D Cursor,bool Quick);
+    // -ThrowFair, see ThrowFair.h.
+    TSharedPtr<struct FThrowFair> Fair;
+    int32 FairDice=0;
+    bool bFairNpc=false;
+    bool FairTick(float Dt);
+    bool NpcThrows() const {return FairDice?bFairNpc:bDuel && Duel.NpcSide();}
     void MoveHand(float Dt,FVector2D Cursor,bool Released);
+    // The dice in the throwing hand; see ThrowPose.h.
+    DiceTable::FPour Pour;
+    // Cocked dice waiting to be flicked, or drawn ones to be put down.
+    TArray<DiceTable::FToss> Tosses;
+    float TossAge=0;
+    int32 TossBatch=0;
+    void QueueToss(int32 Slot,bool bDraw);
+    void TickTosses(float Dt);
+    DiceTable::EThrowStyle ThrowStyleNow() const;
+    void StartPour();
+    // Keeps held dice where the palm is and lets go of those whose time has come.
+    void TickPour();
     void Cancel();
     void TableCheck(APlayerController* PC);
     void ChangeStage(int32 Stage);
@@ -187,6 +218,7 @@ private:
         float Degrees, Period, Phase;
         bool bSpin;
         FName Name=NAME_None;
+        FVector RestAt=FVector::ZeroVector;
     };
     struct FSceneLamp { class UPointLightComponent* Light; float Candela, Flicker; };
     TArray<FScenePart> SceneParts;
@@ -196,6 +228,8 @@ private:
     UPROPERTY() TObjectPtr<class USkyLightComponent> SkyFill;
     UPROPERTY() TObjectPtr<class UExponentialHeightFogComponent> Mist;
     FVector SceneEye=FVector::ZeroVector, SceneLook=FVector::ForwardVector;
+    // The dark of the current scene, laid behind words set on it.
+    FLinearColor SceneShade=FLinearColor(.007f,.012f,.017f);
     double SceneClock=0;
     bool bSceneReady=false;
     struct FRoomView {
@@ -244,13 +278,122 @@ private:
     int32 SceneStop=INDEX_NONE, SceneStep=0;
     static constexpr float OpeningHold=.85f;
     static constexpr float OpeningSpan=2.15f;
+    DiceTable::FStoryStage StoryView;
+    int32 FolioBits=0;
+    struct FStoryLamp {
+        TWeakObjectPtr<class ULightComponent> Light;
+        float Base;
+        bool bShared;
+    };
+    TArray<FStoryLamp> StoryPool;
+    bool bStoryCheck=false, bStoryGallery=false, bStoryManual=false;
+    int32 StoryIndex=0, StoryLast=INDEX_NONE;
+    float StoryWait=-1;
+    void SaveFolio() const;
+    bool StoryEnabled() const;
+    void StoryFight();
+    void TravelStory(DiceTable::FSceneKey To,DiceTable::EShot Next,bool Room=false);
+    void BeginStory(DiceTable::EShot Kind);
+    void StoryResult();
+    void StoryLights(float Value,bool Loss);
+    void PoseStory();
+    bool TickStory(APlayerController* PC,float Dt);
+    bool StoryCardInput(APlayerController* PC,bool HasMouse);
+    void CaptureStory();
+    // The story after a run and the page with the dice it brings.
+    bool BeginChapter();
+    // The same story again from the atlas, with nothing to take at the end.
+    void ReplayChapter(int32 Id);
+    void PoseChapter();
+    float ChapterDip() const;
+    void OpenReveal();
+    void TickReveal(APlayerController* PC,float Dt);
+    void KeepNewDice();
+    // -ChapterShot=1,10 photographs those chapters through the real hand-over.
+    TArray<int32> ChapterShots;
+    int32 ChapterShot=0, ChapterShotLast=INDEX_NONE;
+    void ChapterCheck();
+    UProceduralMeshComponent* DisplayDie(int32 Index);
+    void StoryGallery(APlayerController* PC,float Dt);
+    FOpeningStage SkyStage;
+    FOpeningFlow Flow;
+    // The camera is still on its way down; the table waits.
+    bool OpeningBusy() const { return Flow.Busy() || Opening>=0; }
+    bool OpeningShown() const;
+    void HoldOpening();
+    void ReleaseOpening();
+    void DropOpening();
+    void PoseOpening();
+    void PoseDive(float Down);
+    void LandOpening();
+    void SetTable();
+    void TickOpening(APlayerController* PC,float Dt);
+    // True while the check has posed this frame itself.
+    bool FlowCheck(APlayerController* PC,float Dt);
+    void SkyProof(APlayerController* PC);
+    void SetSkyDie(bool Show,int32 Cracks=0);
+    void PoseSky(float Age);
+    // Language of the story text alone. Kept with the other settings.
+    bool bEnglish=false;
+    void ReplayWorld();
     void FindPool();
     void SetScene(const DiceTable::FSceneKey& Key);
     void SyncScene();
     void TickScene(float Dt);
     void OpenScene();
     void PoseCamera();
+    int32 CheckPages=0; // QA only, survives StartFloor within this process
+    void TravelTale();
+    void GlideTale(float Fade);
+    void PoseTale(float Dt);
+    void TaleInput(APlayerController* PC,bool Left,bool Right);
+    void TaleCheck(APlayerController* PC);
+    // The opening boon. BoonDone is the hand-over to the opening shot.
+    void BoonAction(DiceTable::EFloorAction Action,int32 Arg);
+    void BoonInput(APlayerController* PC,bool Left,bool Right);
+    void BoonDone();
+    void RecordRunEnd();
+    void BoonCheck(APlayerController* PC);
+    // Room talk. Check modes skip it unless -TalkCheck asks for it.
+    bool TalkOn() const;
+    bool TalkReady() const;
+    void TalkInput(APlayerController* PC,bool Left,bool Right);
+    void CloseTalk();
+    void TalkCheck(APlayerController* PC);
+    void PoseTalk(float Dt);
+    bool bTalkCheck=false;
+    // -TalkSoak presses the buttons over and over; -TalkFilm records one visit.
+    void TalkSoak();
+    void TalkFilm();
+    bool bTalkFilm=false;
+    // -FloorCheck -FlowCheck -FlowFilm records a run from the desk to the tray.
+    bool bFlowFilm=false;
     void SceneShots();
+    // The rival's hands, for those who have been modelled. Presentation only.
+    TSharedPtr<FHandShow> Hands;
+    bool HandsOn() const;
+    void TickHands(float Dt);
+    // Takes the throwing hand out of its own rhythm and puts it round the dice.
+    void FollowThrow(FHandShow& H,float Dt,bool bReady,DiceTable::FHandPose* Drawn);
+    // The player's own right hand, there only while it has dice to deal with.
+    TSharedPtr<struct FHeroShow> Hero;
+    void TickHero(float Dt);
+    float HudFade() const;
+    // The rival taking its seat as a fight begins; see RivalSeat.h.
+    DiceTable::FSeat Chair;
+    // False while a menu or a card has the table; the sitting waits with it.
+    // The shade over the far side of the table, laid on by the camera.
+    void ShadeFar();
+    UPROPERTY(Transient) TObjectPtr<class UMaterialInstanceDynamic> FarShade;
+    bool Seating() const {return Chair.Sitting() && HandsOn() && !StoryView.bCard && !Floor.bBag && !Floor.bGear &&
+        !Floor.bPaused && !bHelp && Floor.Route.PendingGear<0 && Floor.View.Slot<0 && Floor.Screen()==DiceTable::EDesk::None;}
+    void BeginSeat();
+    // The one answer to "has the camera come to rest?" for the sitting: nobody is
+    // drawn, nothing advances and no press skips it until this is false.
+    bool CameraMoving() const {return OpeningBusy();}
+    bool SeesCollar(float Raised) const;
+    void HandShots();
+    void HandCapture();
     bool PerfCheck();
     void LoadFinishes();
     void TunePicture();
@@ -282,6 +425,7 @@ private:
     void ShowFaces(int32 Key,int32 Slot,const FString& Before,TConstArrayView<DiceTable::FFaceShift> Shifts,
                    float Age,float Step,float Back=0,float Rise=0);
     void ReadRecords();
+    void SaveChapters() const;
     void RecordVictory();
     void SyncRetained();
     void FloorTick(float Dt);
@@ -314,6 +458,14 @@ private:
     float JoltSize=0, JoltAge=0, HitStop=0, BedGain=0;
     UPROPERTY(Transient) TObjectPtr<UAudioComponent> BedVoice;
     UPROPERTY(Transient) TObjectPtr<USoundWaveProcedural> BedWave;
+    int32 Music=4;
+    UPROPERTY(Transient) TObjectPtr<UAudioComponent> MusicVoice;
+    UPROPERTY(Transient) TObjectPtr<USoundWaveProcedural> MusicWave;
+    TSharedPtr<DiceTable::Sound::FMusicStream,ESPMode::ThreadSafe> MusicStream;
+    void TickMusic();
+#if WITH_DEV_AUTOMATION_TESTS
+    void RunMusicCheck();
+#endif
     float Loudness() const;
     void PlayPCM(TConstArrayView<int16> PCM,int32 Hz,float Gain,float Pitch=1.f);
     void PlayClip(int32 Clip,float Gain,float Pitch=1.f);
@@ -329,7 +481,7 @@ private:
     double PhaseAt=0;
     void Arrange();
     void SetupDice();
-    void Launch(int32 Slot,float Force,float Bias,bool FromHand=false);
+    void Launch(int32 Slot,float Force,float Bias,bool FromHand=false,float Toward=0);
     void Throw(float Force,float Bias);
     void Check(float Dt);
 };
@@ -343,7 +495,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<class UTexture2D> IconSheet;
     UPROPERTY(Transient) TArray<TObjectPtr<class UTexture2D>> Posters;
     float PortraitFocus[3]={};
-    float RowFocus[6]={};
+    float RowFocus[8]={};
     FVector2D HomeLean=FVector2D::ZeroVector;
     int32 LastMenu=INDEX_NONE;
     UPROPERTY(Transient) TObjectPtr<class UTexture2D> FocusMask;
@@ -358,10 +510,18 @@ private:
     void DrawRoomMap(AAfterHoursMode& G);
     void DrawGear(AAfterHoursMode& G);
     void DrawHeroes(AAfterHoursMode& Mode);
+    void DrawTale(AAfterHoursMode& Mode);
+    void DrawRoomTalk(AAfterHoursMode& Mode);
+    void DrawBoon(AAfterHoursMode& Mode);
+    // Stands in for the painted sky until the opening shot lands.
+    void DrawArchives(AAfterHoursMode& Mode);
     void DrawAtlas(AAfterHoursMode& Mode);
     void DrawReference(AAfterHoursMode& Mode);
     void DrawCombat(AAfterHoursMode& Mode);
     void DrawFloor(AAfterHoursMode& Mode);
     void DrawDisplay(AAfterHoursMode& Mode);
     void DrawDesk(AAfterHoursMode& Mode);
+    void DrawStory(AAfterHoursMode& G);
+    void DrawStoryCard(AAfterHoursMode& G);
+    void DrawReveal(AAfterHoursMode& G);
 };

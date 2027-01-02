@@ -1,30 +1,19 @@
 #include "FloorRoute.h"
 #include "RivalDice.h"
 #include "FloorGear.h"
+#include "StoryText.h"
 
 namespace DiceTable
 {
 namespace Campaign
 {
-    struct FBoss
-    {
-        const TCHAR* Name;
-        const TCHAR* Witness;
-    };
-    static constexpr FBoss Bosses[]={
-        {TEXT("鸣钟人"),TEXT("钟锤绑了布条，敲起来闷。")},
-        {TEXT("逐日兽"),TEXT("牙缝里卡着半块焦壳。")},
-        {TEXT("天秤双生"),TEXT("秤杆锈死在一边，两边各自往盘子里塞石头。")},
-        {TEXT("收税官"),TEXT("算盘少一档珠子，拿纽扣顶着。")},
-        {TEXT("抄命人"),TEXT("手边压着复写纸，背面全是黑印。")},
-        {TEXT("借时者"),TEXT("桌角摆着三只漏斗，沙子粗细不一。")},
-        {TEXT("无字神"),TEXT("橡皮屑扫进抽屉，桌面光得反光。")},
-        {TEXT("倒悬天"),TEXT("骰子从地板缝撬出来，底面粘着灰。")},
-        {TEXT("空席之王"),TEXT("你扔掉的废骰子滚到哪儿，它影子就挪到哪儿。")},
+    static constexpr const TCHAR* Bosses[]={
+        TEXT("鸣钟人"),TEXT("逐日兽"),TEXT("天秤双生"),TEXT("收税官"),TEXT("抄命人"),
+        TEXT("借时者"),TEXT("无字神"),TEXT("倒悬天"),TEXT("空席之王")
     };
 }
 
-void FFloorRoute::Start(int32 Seed,int32 ChosenHero,int32 Level,int32 StartLayer,bool Legacy,bool FewShops,bool OldCast,bool OldRoads)
+void FFloorRoute::Start(int32 Seed,int32 ChosenHero,int32 Level,int32 StartLayer,bool Legacy,bool FewShops,bool OldCast,bool OldRoads,bool OldTales)
 {
     *this=FFloorRoute{};
     RunSeed=Seed;
@@ -35,6 +24,7 @@ void FFloorRoute::Start(int32 Seed,int32 ChosenHero,int32 Level,int32 StartLayer
     bFewShops=FewShops;
     bOldCast=OldCast;
     bOldRoads=OldRoads || Legacy || FewShops || OldCast;
+    bOldTales=OldTales || bOldRoads;
     Loot.Initialize(Seed ^ 0x536fbd19);
     GearRoll.Initialize(Seed ^ 0x285d4c16);
     Random.Initialize(Seed);
@@ -66,6 +56,8 @@ void FFloorRoute::BeginLayer(bool Preview)
     TrialDice.Reset();
     MakeMap(int32(uint32(RunSeed)^0x32a4b967u^(uint32(Layer-1)*0x9e3779b9u)));
     bRoomPaid=false;
+    Tale=TalePick=INDEX_NONE;
+    TaleStep=0;
     RoomChoices.Reset();
     RoomOptions.Reset();
     if(!Preview){Enter(Entrance);return;}
@@ -85,23 +77,13 @@ const TCHAR* FFloorRoute::LayerName() const
     return Names[Layer-1];
 }
 
-const TCHAR* FFloorRoute::BossName() const {return Campaign::Bosses[BossId].Name;}
+const TCHAR* FFloorRoute::BossName() const {return Campaign::Bosses[BossId];}
 
 const TCHAR* FFloorRoute::Flavor() const
 {
     if(!Map.IsValidIndex(Current) || IsMap() || bCombat) return TEXT("");
-    switch(Map[Current].Type){
-    case ERoom::Recycle:return TEXT("盖板合上后，底舱响了两下。");
-    case ERoom::Locker:return TEXT("第一格锁簧断了，后面几格要拿血对账。");
-    case ERoom::Workshop:return TEXT("锉痕很浅，指甲刮得动。");
-    case ERoom::Artisan:return TEXT("锉刀握把上缠着两层旧布。");
-    case ERoom::Copier:return TEXT("玻璃擦得太亮，摸过去少了一块。");
-    case ERoom::Rest:return TEXT("门栓插不严，得用木楔顶着。");
-    case ERoom::Clock:return TEXT("发条盒焊死了，表蒙底下压着张车票。");
-    case ERoom::Diving:return TEXT("少两根横木，鞋底容易打滑。");
-    case ERoom::Boss:return Campaign::Bosses[BossId].Witness;
-    default:return TEXT("");
-    }
+    if(Map[Current].Type==ERoom::Boss) return Story::BossEntrance(BossId);
+    return Story::Room(Map[Current].Type);
 }
 
 static FRivalDie RivalAt(const FFloorRoute& Route,int32 Slot)
@@ -117,7 +99,8 @@ int32 FFloorRoute::EnemyLook(int32 Slot) const {return RivalAt(*this,Slot).Look;
 int32 FFloorRoute::VictoryGold() const
 {
     static constexpr int32 Payout[3][3]={{18,35,60},{26,48,85},{36,65,120}};
-    return Payout[Layer-1][Enemy==4?2:IsElite(Enemy)?1:0]+(Gear.Contains(FFloorGear::Ticket)?6:0);
+    return Payout[Layer-1][Enemy==4?2:IsElite(Enemy)?1:0]+(Gear.Contains(FFloorGear::Ticket)?6:0)+
+        (IsElite(Enemy) && Gear.Contains(FFloorGear::Bounty)?20:0);
 }
 
 FString FFloorRoute::EnemyFaces(int32 Slot) const {return RivalAt(*this,Slot).Faces;}
@@ -148,9 +131,11 @@ int32 FFloorRoute::WeightPercent(int32 Kind)
 
 int32 FFloorRoute::Awaiting() const
 {
+    // Chapters are shown after a run, never during it.
+    if(Chapters>=0) return 0;
     int32 Count=0;
     for(int32 K=1;K<FFloorDie::Count;++K) if(AcceptsKind(K) && FFloorDie::Active(K)){
-        const int32 Need=FFloorDie::StageOf(K);
+        const int32 Need=FFloorDie::LayerOf(K);
         Count+=Need<=Layer && Need>(FFloorDie::OwnerOf(K)<0?Shared:Opened);
     }
     return Count;
@@ -159,8 +144,14 @@ int32 FFloorRoute::Awaiting() const
 bool FFloorRoute::CanAcquire(int32 Kind) const
 {
     return AcceptsKind(Kind) && FFloorDie::Active(Kind) && Copies.IsValidIndex(Kind) &&
-        Copies[Kind]<CopyLimit(Kind) &&
-        FFloorDie::StageOf(Kind)<=(FFloorDie::OwnerOf(Kind)<0?Shared:Opened);
+        Copies[Kind]<CopyLimit(Kind) && Unlocked(Kind);
+}
+
+bool FFloorRoute::Unlocked(int32 Kind) const
+{
+    if(Chapters<0) return FFloorDie::LayerOf(Kind)<=(FFloorDie::OwnerOf(Kind)<0?Shared:Opened);
+    const int32 Id=FFloorDie::ChapterOf(Kind);
+    return !Id || (Chapters&FChapters::Bit(Id)) || Kept.Contains(Kind);
 }
 
 void FFloorRoute::GainDie(const FFloorDie& Die)
@@ -230,7 +221,7 @@ void FFloorRoute::Shop()
             Add(FFloorDie(ShopDice[I]).Label(),EAction::BuyDie,I);
     }
     if(!(ShopSold&8) && !Gear.Contains(ShopGear)) Add(FString(TEXT("装备    "))+FFloorGear::Name(ShopGear),EAction::BuyGear);
-    if(Bag.Num()>MinBag) Add(TEXT("移除 1 颗骰子"),EAction::PayRemove);
+    if(Keepable()>MinBag) Add(TEXT("移除 1 颗骰子"),EAction::PayRemove);
     if(!bShopRolled) Add(TEXT("更换全部商品"),EAction::RerollShop);
     Add(TEXT("离开"),EAction::Skip);
 }
